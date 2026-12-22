@@ -18,6 +18,9 @@ concurrency:
 jobs:
   test:
     name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    # Once per push: a pull request from a branch of this repository is
+    # already tested by its push, so only pull requests from forks run here too.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -51,3 +54,13 @@ jobs:
         run: for f in static/*.js; do node --check "$f"; done
       - name: Run the tests
         run: python -m unittest discover -s tests -v
+      # A test hub that doesn't start in time says only its last log line.
+      # After a failure on macOS, start one hub by hand and print where every
+      # thread is after 45 seconds, so the wait can be found.
+      - name: Show where a starting hub waits (macOS, after a failure)
+        if: failure() && runner.os == 'macOS'
+        shell: bash
+        run: |
+          export STARGATE_HOME="$RUNNER_TEMP/sg-diag" STARGATE_PORT=18765
+          mkdir -p "$STARGATE_HOME"
+          python -X faulthandler -c "import faulthandler, runpy, sys; faulthandler.dump_traceback_later(45, exit=True); sys.argv = ['stargate.py']; runpy.run_path('stargate.py', run_name='__main__')" || true
