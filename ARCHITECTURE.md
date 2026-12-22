@@ -102,6 +102,12 @@ How cleaning works, for Share and Purge:
 - `POST /api/guests/drop` (PIN) accepts or declines everything waiting. Accepting moves each file into a landing-zone slot and submits it with the fingerprint it arrived with (`kind: "drop"`, `from: "guest:<id>"`), so it is virus-checked and checked against that fingerprint before `landing_deliver` places it. Declining deletes the files unopened. With `auto` the same happens as each file arrives.
 - A drop record is kept after it expires (or is stopped) while files still wait, so they can still be accepted; the visitor is out at once either way. Up to 500 files per link.
 
+## Older versions and the guard
+
+`stargate_versions.py`. Whatever replaces a file on the hub (`place_file`'s Replace, the editor's save, the landing zone's `check_then_place` for a network-drive save) first moves the old file into `.stargate-versions/<id>/` at the top of its shared folder: a rename on the same disk, like the Trash. `.secrets/versions.json` records which file it was, when, why and who; each file keeps `versions_per_file` and each version lasts `versions_days`, then goes to the Recycle Bin from the hourly housekeeping. Restoring moves the current file aside as a version first. If the rename can't be done (another disk, permissions), the old file goes to the Recycle Bin as before, so a Replace never loses it.
+
+The guard counts, per device, the files its network drive saves over or deletes. Past `guard_files` in `guard_minutes`, the device is paused (`.secrets/guard.json`, so it outlasts a restart): the drive refuses its writes, deletes and new files until **Allow again** (PIN). Changes made from the web page aren't counted, because a person confirms those.
+
 ## Device certificates (mutual TLS)
 
 `stargate_mtls.py` makes the keys, certificates and TLS contexts; `stargate.py` decides per connection what to ask for.

@@ -2769,3 +2769,10 @@ html, body { overflow-anchor: none; }
 /* Transfers: every file of the job matched its original's fingerprint */
 .fp-ok { display: inline-flex; vertical-align: -3px; margin-left: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--success, #16a34a); color: var(--background, #fff); }
 .fp-ok svg { width: 12px; height: 12px; margin: 2px; fill: none; stroke: currentColor; stroke-width: 3; }
+
+/* Versions in Info, and a device paused by the guard */
+.ver-rows .ver-row { display: flex; align-items: center; gap: 8px; }
+.ver-rows .ver-row .nm { flex: 1; }
+.guard-note { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0 2px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--destructive, #e5484d) 10%, transparent); color: var(--foreground); font-size: 13px; }
+.guard-note svg { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+.guard-note .btn { flex: none; margin-left: auto; }

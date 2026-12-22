@@ -63,6 +63,7 @@ import stargate_storage as storage
 import stargate_secure
 import stargate_activity
 import stargate_trash
+import stargate_versions
 import stargate_zip
 import stargate_collections
 import stargate_rotate
@@ -264,6 +265,16 @@ def default_config():
         # backup are running or waiting for tonight, ask the PC not to go to sleep by
         # itself. Off until you turn it on under This computer.
         "keep_awake": False,
+        # Versions (see docs/guide.md): a file replaced or saved over on the hub is
+        # kept as an older version for versions_days, at most versions_per_file
+        # per file. The guard pauses a device whose network drive saves over or
+        # deletes guard_files files in guard_minutes.
+        "versions": True,
+        "versions_days": stargate_versions.DEFAULT_DAYS,
+        "versions_per_file": stargate_versions.DEFAULT_PER_FILE,
+        "guard": True,
+        "guard_files": stargate_versions.GUARD_FILES,
+        "guard_minutes": stargate_versions.GUARD_MINUTES,
     }
 
 
@@ -1003,6 +1014,8 @@ CA_FP = None      # sha256 of the hub's CA certificate, for link codes
 CLIP = None       # the shared clipboard (stargate_clip.Clipboard), memory only
 ACTIVITY = None   # the local activity log (stargate_activity.Activity), made on first use
 TRASH = None      # what's in Stargate's Trash (stargate_trash.Records), T2
+VERSIONS = None   # older versions of replaced files (stargate_versions.Versions)
+GUARD = None      # pauses a device that changes lots of files over the drive (stargate_versions.Guard)
 COLL = None       # favourites and albums (stargate_collections.Collections), T6
 SCRUB = None      # integrity scrub results (stargate_scrub.Report), T8
 SCRUB_REFUSED = {}  # linked computer -> when to ask it again, after it said it doesn't do the scrub
@@ -2645,7 +2658,7 @@ STEPUP_PATHS = {
     "/api/drive/password", "/api/landing/release", "/api/handover/approve", "/api/offload/originals",
     "/api/cloud/enable", "/api/cloud/client", "/api/cloud/signin", "/api/cloud/folders",
     "/api/security", "/api/links/device", "/api/drives/save", "/api/drives/forget", "/api/pipelines/ack",
-    "/api/cache/cap",
+    "/api/cache/cap", "/api/guard/resume",
     # The encryption key for Drive folders
     "/api/cloud/vault-create", "/api/cloud/vault-password", "/api/cloud/vault-unlock", "/api/cloud/vault-rotate",
     "/api/cloud/vault-restore", "/api/cloud/encrypt", "/api/cloud/vault-show",
@@ -2665,7 +2678,7 @@ VIEW_DENY_GET = ("/api/devices", "/api/access", "/api/landing", "/api/drive", "/
 VIEW_OK_POST = {"/api/logout", "/api/stepup", "/api/cert/new", "/api/cert/csr", "/api/list", "/api/thumbs", "/api/search",
                 "/api/meta", "/api/presence", "/api/storage/folder", "/api/inbox/done", "/api/zip",
                 "/api/check/hash", "/api/albums/get", "/api/view/done", "/api/view/alive", "/api/cache/browser",
-                "/api/live/watch"}
+                "/api/live/watch", "/api/versions"}
 
 
 def view_allowed(method, path):
@@ -3000,6 +3013,110 @@ def zip_entries(plan):
         yield arc, size, 0, opener
 
 
+def _cfg_int(key, default, low=1):
+    try:
+        return max(low, int(CFG.get(key) or default))
+    except (TypeError, ValueError):
+        return default
+
+
+def versions_on():
+    return bool(VERSIONS) and CFG.get("versions", True) is not False
+
+
+def share_for_path(full):
+    """(share, rel) of a path inside one of this PC's shared folders, or None."""
+    real = os.path.realpath(full)
+    best = None
+    for share, root in CFG["_shares"].items():
+        root = os.path.realpath(root)
+        if real.startswith(root + os.sep) and (best is None or len(root) > len(best[2])):
+            best = (share, os.path.relpath(real, root).replace(os.sep, "/"), root)
+    return (best[0], best[1]) if best else None
+
+
+def keep_version(full, by=None, why="replaced"):
+    """Move a file that's about to be replaced aside as an older version.
+    True if it was; False (and the file untouched) if versions are off,
+    it's not in a shared folder, or it couldn't be moved."""
+    if not versions_on() or os.path.islink(full) or not os.path.isfile(full) or os.path.getsize(full) == 0:
+        return False
+    where = share_for_path(full)
+    if not where:
+        return False
+    share, rel = where
+    by_name = (STATE.devices().get(by) or {}).get("name") if by else None
+    try:
+        VERSIONS.keep(os.path.realpath(CFG["_shares"][share]), share, rel, full, by=by, by_name=by_name, why=why,
+                      per_file=_cfg_int("versions_per_file", stargate_versions.DEFAULT_PER_FILE),
+                      to_bin=send2trash if HAVE_TRASH else None)
+    except OSError as e:
+        print(f"  ! Couldn't keep the older version of {os.path.basename(full)}: {e}")
+        return False
+    drop_medium(full)
+    return True
+
+
+def replace_fn(by=None):
+    """What place_file does with the file a Replace overwrites: kept as an
+    older version when it can be, otherwise the Recycle Bin."""
+    def gone(target):
+        if keep_version(target, by=by, why="replaced"):
+            return
+        if not HAVE_TRASH:
+            raise OSError("no Recycle Bin")
+        send2trash(target)
+    return gone if (versions_on() or HAVE_TRASH) else None
+
+
+def drive_user_dev(user):
+    return user[len("device-"):] if (user or "").startswith("device-") else None
+
+
+def guard_note(dev, what):
+    """A file saved over or deleted over the network drive by dev."""
+    if not GUARD or CFG.get("guard", True) is False or not dev:
+        return
+    GUARD.set_limits(_cfg_int("guard_files", stargate_versions.GUARD_FILES, low=10),
+                     _cfg_int("guard_minutes", stargate_versions.GUARD_MINUTES))
+    if GUARD.note(dev, what):
+        info = GUARD.all().get(dev) or {}
+        name = (STATE.devices().get(dev) or {}).get("name") or "A device"
+        log_event(None, "guard.paused", name, id=dev, files=info.get("count"))
+        print(f"  ! {name} changed or deleted {info.get('count')} files over the network drive in "
+              f"{info.get('minutes')} minutes: its drive is paused until you allow it again.")
+        _HEALTH["t"] = 0
+
+
+def guard_blocked(user):
+    """The message a paused device's drive gets for any change, or None."""
+    dev = drive_user_dev(user)
+    if not GUARD or not dev or not GUARD.is_paused(dev):
+        return None
+    return ("Paused by Stargate: this device changed or deleted a lot of files in a few minutes. "
+            "Check it, then allow it again on the hub (Devices).")
+
+
+def drive_before_replace(final, from_dev):
+    """A save over the network drive is about to replace a file."""
+    keep_version(final, by=from_dev, why="drive")
+    guard_note(from_dev, "saved over")
+
+
+def versions_expire():
+    """Versions older than versions_days move on to the computer's own Recycle Bin."""
+    if not VERSIONS:
+        return
+    for r in VERSIONS.expired(_cfg_int("versions_days", stargate_versions.DEFAULT_DAYS)):
+        root = CFG["_shares"].get(r.get("share"))
+        if root is None:
+            continue
+        try:
+            VERSIONS.purge(os.path.realpath(root), r, to_bin=send2trash if HAVE_TRASH else None)
+        except Exception as e:  # noqa: BLE001 - keep the record, try again later
+            print(f"  ! Versions: couldn't move an old version on: {e}")
+
+
 def trash_days():
     try:
         return max(1, int(CFG.get("trash_days") or stargate_trash.DEFAULT_DAYS))
@@ -3052,7 +3169,7 @@ def maintenance():
     Recycle Bin."""
     while True:
         time.sleep(60)
-        for job in (trash_expire, storage_sample, renew_server_cert):
+        for job in (trash_expire, versions_expire, storage_sample, renew_server_cert):
             try:
                 job()
             except Exception as e:  # noqa: BLE001 - housekeeping must never stop the hub
@@ -3172,9 +3289,10 @@ def drive_trash(full, user):
     for share, root in CFG["_shares"].items():
         root = os.path.realpath(root)
         if real.startswith(root + os.sep):
-            dev = user[len("device-"):] if (user or "").startswith("device-") else None
+            dev = drive_user_dev(user)
             hub_trash(share, os.path.relpath(real, root).replace(os.sep, "/"), dev)
             INDEX.mark_dirty("hub")
+            guard_note(dev, "deleted")
             return True
     return False
 
@@ -4003,6 +4121,14 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
                 return self.api_trash_action(path.rsplit("/", 1)[1])
             if path == "/api/rename" and method == "POST":
                 return self.api_rename()
+            if path == "/api/versions" and method == "POST":
+                return self.api_versions()
+            if path == "/api/versions/restore" and method == "POST":
+                return self.api_versions_restore()
+            if path == "/api/versions/file" and method in ("GET", "HEAD"):
+                return self.api_versions_file(q, head=method == "HEAD")
+            if path == "/api/guard/resume" and method == "POST":
+                return self.api_guard_resume()
             if path == "/api/rotate" and method == "POST":
                 return self.api_rotate()
             if path == "/api/scrub" and method == "GET":
@@ -4528,7 +4654,8 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
                  "cert": ({"expires": v["certs"][-1].get("exp"), "seen": v.get("cert_seen")} if v.get("certs") else None),
                  "signed_in_until": int(min(v.get("last_seen", 0) + SESSION_IDLE, v.get("tok_at", time.time()) + SESSION_MAX)),
                  "host": v.get("host"), "on": host_label(v.get("host")),
-                 "rules": len(v.get("access") or {})}
+                 "rules": len(v.get("access") or {}),
+                 "paused": (GUARD.all().get(k) if GUARD else None)}
                 for k, v in STATE.devices().items()]
         devs.sort(key=lambda d: -d["last_seen"])
         self.send_json({"devices": devs, "summary": device_summary(devs)})
@@ -4546,6 +4673,8 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
         for lid in phone_links(dev):  # a removed phone stops sharing its folders too
             unlink_local(lid, self.dev_id)
         STEPUP.drop(dev)
+        if GUARD:
+            GUARD.forget(dev)
         if P12:
             P12.drop(dev)
         close_cert_connections(fps)  # its certificate stops working this second
@@ -4813,7 +4942,10 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
             shutil.move(staged, tmp)  # the landing zone can be on another disk
         finally:
             shutil.rmtree(os.path.dirname(staged), ignore_errors=True)
-        if data.get("keep_original"):
+        # The version before the edit: kept with the file's other versions
+        # (Info › Versions), or else copied to the Trash as before.
+        kept = share != PC_SHARE and keep_version(full, by=self.dev_id, why="edited")
+        if data.get("keep_original") and not kept:
             try:
                 st = os.stat(full)
                 if share == PC_SHARE:
@@ -5422,7 +5554,77 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
         DIRSIZE.invalidate(os.path.dirname(full))
         rel = str(data.get("path", "")).strip("/")
         COLL.moved((share, rel), (share, "/".join(p for p in (rel.rpartition("/")[0], name) if p)))
+        if VERSIONS:
+            VERSIONS.follow(share, rel, "/".join(p for p in (rel.rpartition("/")[0], name) if p))
         self.send_json({"ok": True, "name": name})
+
+    # older versions of a file -------------------------------------------
+    def _version_target(self, data):
+        share, rel = self.share_of(data.get("share")), str(data.get("path", "")).strip("/")
+        if not rel or link_share(share) or share == PC_SHARE or not VERSIONS:
+            return share, rel, None
+        if not can_see(share, rel):
+            raise FileNotFoundError
+        return share, rel, resolve(share, rel)
+
+    def api_versions(self):
+        """A file's older versions (on the hub), newest first."""
+        data = self.read_json()
+        share, rel, full = self._version_target(data)
+        if full is None:
+            return self.send_json({"versions": [], "on": versions_on()})
+        names = {k: v.get("name") for k, v in STATE.devices().items()}
+        out = [{"id": r["id"], "at": r.get("at"), "size": r.get("size"), "mtime": r.get("mtime"), "why": r.get("why"),
+                "by": names.get(r.get("by")) or r.get("by_name")} for r in VERSIONS.of(share, rel)]
+        self.send_json({"versions": out, "on": versions_on(),
+                        "days": _cfg_int("versions_days", stargate_versions.DEFAULT_DAYS)})
+
+    def api_versions_restore(self):
+        """Put an older version back. What's there now becomes a version too."""
+        data = self.read_json()
+        need_write(self.share_of(data.get("share")))
+        share, rel, full = self._version_target(data)
+        rec = VERSIONS.get(str(data.get("version", ""))) if full is not None else None
+        if not rec or rec.get("share") != share or rec.get("path") != rel:
+            raise PathError("That version isn't there any more.")
+        root = os.path.realpath(CFG["_shares"][share])
+        try:
+            VERSIONS.restore(root, rec, full, by=self.dev_id, by_name=(STATE.devices().get(self.dev_id) or {}).get("name"),
+                             per_file=_cfg_int("versions_per_file", stargate_versions.DEFAULT_PER_FILE),
+                             to_bin=send2trash if HAVE_TRASH else None)
+        except FileNotFoundError:
+            VERSIONS.records.drop(rec["id"])
+            raise PathError("That version isn't there any more.") from None
+        get_hashes().forget(full)
+        drop_medium(full)
+        DIRSIZE.invalidate(os.path.dirname(full))
+        INDEX.mark_dirty("hub")
+        log_event(self.dev_id, "file.version_restored", "/".join(x for x in (share, rel) if x))
+        self.send_json({"ok": True, "id": HANDLES.get_id(share, rel)})
+
+    def api_versions_file(self, q, head=False):
+        """Download an older version, to compare it with the file as it is."""
+        rec = VERSIONS.get(str((q.get("v") or [""])[0])) if VERSIONS else None
+        if not rec or rec.get("share") not in CFG["_shares"]:
+            raise FileNotFoundError
+        share, rel = rec["share"], rec["path"]
+        if not can_see(share, rel):
+            raise FileNotFoundError
+        resolve(share, rel.rpartition("/")[0])  # the folder's rules for this device
+        _, src = VERSIONS.file_of(os.path.realpath(CFG["_shares"][share]), rec)
+        base, ext = os.path.splitext(rel.rpartition("/")[2])
+        name = f"{base} (version {time.strftime('%Y-%m-%d %H.%M', time.localtime(rec.get('at') or 0))}){ext}"
+        self.send_file(src, mimetypes.guess_type(name)[0] or "application/octet-stream", download=True, head=head, name=name)
+
+    def api_guard_resume(self):
+        """Let a device paused for changing lots of files change files again (PIN)."""
+        data = self.read_json()
+        dev = str(data.get("dev", ""))
+        ok = bool(GUARD) and GUARD.resume(dev)
+        if ok:
+            log_event(self.dev_id, "guard.resumed", (STATE.devices().get(dev) or {}).get("name", ""), id=dev)
+            _HEALTH["t"] = 0
+        self.send_json({"ok": ok})
 
     def api_rotate(self):
         """Rotate a photo left or right, written back to the file on the
@@ -8639,7 +8841,7 @@ def landing_deliver(it, src):
             copy_stream(f.read, tmp, os.path.getsize(src), sha)
     try:
         final, outcome = place_file(tmp, folder, it["name"], policy, new_name and safe_filename(new_name), sha=sha,
-                                    mtime=it.get("mtime"), trash=trash_fn(), hashes=get_hashes())
+                                    mtime=it.get("mtime"), trash=replace_fn(it.get("from")), hashes=get_hashes())
     except BaseException:
         if os.path.exists(tmp):
             if moved:
@@ -9273,7 +9475,7 @@ def job_file(job, ctl, f, existing):
             os.rename(src, tmp)  # same drive: a move is just a rename
             try:
                 _, outcome = place_file(tmp, folder, f["name"], f["policy"], f["new_name"] and safe_filename(f["new_name"]),
-                                        trash=trash_fn())
+                                        trash=replace_fn(job.get("by")))
             except BaseException:
                 os.rename(tmp, src)
                 raise
@@ -9290,7 +9492,7 @@ def job_file(job, ctl, f, existing):
             if checked and sha256_file(tmp) != sha:  # read the copy back from disk
                 raise Damaged("the copy on disk doesn't match the original")
             _, outcome = place_file(tmp, folder, f["name"], f["policy"], f["new_name"] and safe_filename(f["new_name"]),
-                                    sha=sha, mtime=st.st_mtime, trash=trash_fn(), hashes=get_hashes())
+                                    sha=sha, mtime=st.st_mtime, trash=replace_fn(job.get("by")), hashes=get_hashes())
         except BaseException:
             if os.path.exists(tmp):
                 os.remove(tmp)
@@ -10314,6 +10516,8 @@ def health_facts():
         "scrub_problems": len(SCRUB.data["problems"]) if SCRUB else 0,
         "scrub_off": CFG.get("scrub", True) is False,
         "computers": LINKS.summary(include_cloud=False) if LINKS else [],
+        "guard": [{"name": (devs.get(k) or {}).get("name") or "A device", **v} for k, v in (GUARD.all() if GUARD else {}).items()],
+        "versions": {"on": versions_on(), **(VERSIONS.usage() if VERSIONS else {})},
     }
 
 
@@ -11183,7 +11387,7 @@ def start_network_drive():
             send2trash=send2trash if HAVE_TRASH else None, app_dir=APP_DIR,
             drive_port=CFG["_drive_port"], cert=LISTEN.cert, key=LISTEN.key, landing=LANDING,
             contexts=MTLS_CTX, handshake_mode=handshake_mode, cert_owner=cert_owner,
-            transition=mtls_transition_until, trash=drive_trash, access=access_level))
+            transition=mtls_transition_until, trash=drive_trash, access=access_level, guard=guard_blocked))
         return f"Network drive (for laptops): https://{lan_ips()[0]}:{CFG['_drive_port']}/"
     except ImportError:
         return "Network drive is off: install it with  python -m pip install -r requirements.txt"
@@ -11459,6 +11663,9 @@ def main():
         print(f"  ! Couldn't match phones to their folder links: {e}")
     global CLIP, APP_TOKEN, TRASH, COLL, SCRUB
     TRASH = stargate_trash.Records(os.path.join(SECRETS_DIR, "trash.json"), write_json)
+    global VERSIONS, GUARD
+    VERSIONS = stargate_versions.Versions(os.path.join(SECRETS_DIR, "versions.json"), write_json)
+    GUARD = stargate_versions.Guard(os.path.join(SECRETS_DIR, "guard.json"), write_json)
     SCRUB = stargate_scrub.Report(os.path.join(SECRETS_DIR, "scrub.json"), write_json)
     global HISTORY
     HISTORY = storage.History(os.path.join(SECRETS_DIR, "storage-history.json"), write_json)
@@ -11470,6 +11677,7 @@ def main():
         write_durable(os.path.join(SECRETS_DIR, "app-token"), APP_TOKEN, 0o600)
     LANDING = stargate_scan.Landing(CFG["landing_dir"], scanner, bool(CFG.get("require_scan", True)), landing_deliver)
     LANDING.on_change = lambda: (LIVE.publish_landing(), LIVE.nudge())  # Airlock and folders update live
+    LANDING.before_replace = drive_before_replace  # a save over the drive keeps the file it replaces
     global UPLOADS, JOBS, INDEX, IS_HUB
     get_hashes()
     UPLOADS = Uploads(CFG["landing_dir"])

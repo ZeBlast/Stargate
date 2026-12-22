@@ -9,6 +9,8 @@
 - **Notifications when work finishes** (per browser, off until you turn them on), in fixed words that never name a file.
 - **A green check on Transfers** when every file of a job matched its original's fingerprint.
 - **Similar photos** on the Search page: bursts and near-identical shots in sets, with the sharpest suggested to keep and the rest one tap from the Trash (needs smart search).
+- **Older versions of a file**: a file replaced or saved over on the hub (Replace, a wormhole, the text editor, the network drive) keeps the one before for 30 days, listed in Info with **Put back**.
+- **A device that changes lots of files is paused**: 200 saves over or deletes in 5 minutes over the network drive, and that device's drive can only read until you allow it again (PIN).
 - **Troubleshooting**: [docs/troubleshooting.md](docs/troubleshooting.md), organised by what you see.
 - For developers: the tests run on GitHub for Windows, macOS and Linux; the page script is split over several files, and guest links and `--send` have their own modules.
 

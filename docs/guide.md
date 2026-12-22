@@ -223,7 +223,7 @@ The certificate, plainly: while it's at home, the laptop asks the hub for a cert
 
 ### Making and editing text files
 
-On the hub (and in *This PC*), right-click empty space › **New text file**, or right-click a text file › **Edit**. The editor is plain text (notes, Markdown, code, CSV, settings files, up to 2 MB). **Save** keeps the file's line endings and encoding, and puts the version before your edit in the Trash for 30 days. If the file changed somewhere else while you were editing, Stargate says so instead of overwriting it. Every save goes through the landing zone's virus check before it's written. View-only devices, read-only folders and files on linked computers can't be edited here (copy a file to the hub to edit it).
+On the hub (and in *This PC*), right-click empty space › **New text file**, or right-click a text file › **Edit**. The editor is plain text (notes, Markdown, code, CSV, settings files, up to 2 MB). **Save** keeps the file's line endings and encoding, and keeps the version before your edit with the file's other versions for 30 days (see *Older versions of a file*). If the file changed somewhere else while you were editing, Stargate says so instead of overwriting it. Every save goes through the landing zone's virus check before it's written. View-only devices, read-only folders and files on linked computers can't be edited here (copy a file to the hub to edit it).
 
 ### This PC: the whole computer, on the computer itself
 
@@ -251,11 +251,24 @@ A PC that goes to sleep by itself stops a "Tonight (1 AM)" job, a wormhole or an
 - How: on Windows, `SetThreadExecutionState`, repeated every 30 seconds while there's work; on a Mac, `caffeinate`; on Linux, `systemd-inhibit`. The Mac and Linux helpers end by themselves if Stargate stops.
 - The setting is `keep_awake` in `config.json` (`false` until you turn it on). Turning it on or off is in the activity log.
 
+## Older versions of a file
+
+When a file on the hub is replaced or saved over, Stargate keeps the one that was there: after **Replace** in a copy, move or upload, a wormhole set to replace, a save in the text editor, or a save over the network drive. Open **Info** on the file: **Versions** lists each older one with when, why and which device, and **Save** downloads it to compare. **Put back** restores it, and keeps the file as it is now as a version too, so you can change your mind.
+
+- They're kept in a hidden folder at the top of the shared folder, on the same disk, so keeping one takes no time and no extra space at that moment. Nobody sees that folder: not devices, the network drive or search.
+- Each file keeps its 10 newest older versions (`versions_per_file`), each for 30 days (`versions_days`). After that they move on to the PC's Recycle Bin, as the Trash does.
+- A file renamed through Stargate keeps its versions. Files on linked computers and in *This PC* have none: they go to that computer's Recycle Bin, as before.
+- Turn it off under **Menu › This computer › Keep older versions** (PIN). Versions already kept stay until their time is up.
+
+### A device that changes lots of files is paused
+
+If a device's network drive saves over or deletes 200 files within 5 minutes (a script gone wrong, or ransomware on a laptop that has the drive mapped), Stargate pauses that device's drive: it can still open and copy files, but can't change, add or delete anything. Diagnostics shows it as a problem, the Activity log notes it, and **Devices** shows the device with **Allow again** (PIN). Before you allow it, check that computer. What it deleted is in the Trash, and what it saved over has its older version in Info. Change the numbers with `guard_files` and `guard_minutes` in config.json, or turn it off under **Menu › This computer** (PIN). Deletes and Replace from the Stargate page itself are never counted: you confirm those yourself.
+
 ## Duplicates: same file or same name
 
 Before anything is copied, moved or uploaded, the hub checks the destination:
 - **The same file is already there** (same size and the same SHA-256 fingerprint, even under another name): it says so, and the default is **Skip**.
-- **A different file has the same name:** you choose **Skip**, **Replace** (the old one goes to the Recycle Bin), **Keep both** (the new one becomes `name (2).jpg`) or **Rename**. Tick **Do this for all** to answer once for a whole batch.
+- **A different file has the same name:** you choose **Skip**, **Replace** (on the hub the old one is kept as an older version, see *Older versions of a file*; elsewhere it goes to the Recycle Bin), **Keep both** (the new one becomes `name (2).jpg`) or **Rename**. Tick **Do this for all** to answer once for a whole batch.
 
 ## Already on another device
 

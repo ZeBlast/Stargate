@@ -3182,8 +3182,10 @@ function renderInfo(entry, meta) {
   } else if (meta.has_private) {
     html += `<p class="hint">Purging works for JPEG and PNG files. Other types can't be cleaned without changing the picture.</p>`;
   }
+  if (!meta.remote && !entry.dir && !isRemote(entry.share) && entry.share !== "@pc") html += `<div id="infoVersions"></div>`;
   const body = $("#sheetBody");
   body.innerHTML = html;
+  if (body.querySelector("#infoVersions")) loadVersions(entry);
   const btn = body.querySelector("#purgeBtn");
   if (btn) btn.addEventListener("click", async () => {
     if (!await confirmDialog("Purge hidden details?", `This permanently removes location, camera and app details from “${entry.name}” on your PC. The picture itself isn't changed.`, "Purge", true)) return;
@@ -3195,6 +3197,41 @@ function renderInfo(entry, meta) {
       renderInfo(entry, r);
     } catch (err) { toast(err.message); btn.disabled = false; }
   });
+}
+
+// Older versions of a file on the hub: kept when it was replaced or saved
+// over (Replace, a wormhole, the editor, the network drive).
+const WHY = { replaced: "Replaced", edited: "Before an edit", drive: "Saved over on the network drive", "before restore": "Before a restore" };
+async function loadVersions(entry) {
+  const box = $("#infoVersions");
+  let r;
+  try { r = await postJSON("/api/versions", { share: entry.share, path: entry.rel }); }
+  catch { return; }
+  if (!box.isConnected) return;
+  const list = r.versions || [];
+  if (!list.length) {
+    box.innerHTML = r.on ? `<h3 class="meta-title">Versions</h3><p class="hint">No older versions. When this file is replaced or saved over, the one before is kept here for ${r.days || 30} days.</p>` : "";
+    return;
+  }
+  const can = writable(entry.share) && !isView();
+  box.innerHTML = `<h3 class="meta-title">Versions <span class="muted num">${list.length}</span></h3><div class="rows ver-rows">` + list.map((v) =>
+    `<div class="row ver-row"><span class="nm">${esc(fmtWhen(v.at))}<span class="where">${esc(WHY[v.why] || "Older version")}${v.by ? ` · ${esc(v.by)}` : ""} · <span class="num">${fmtSize(v.size)}</span></span></span>
+      <a class="btn small ghost" href="/api/versions/file?v=${encodeURIComponent(v.id)}" download>${ICONS.save}Save</a>
+      ${can ? `<button class="btn small" data-ver="${esc(v.id)}">${ICONS.undo || ICONS.refresh}Put back</button>` : ""}</div>`).join("") +
+    `</div><p class="hint">Putting one back keeps the file as it is now as a version too. Versions go to the Recycle Bin after ${r.days || 30} days.</p>`;
+  box.onclick = async (e) => {
+    const b = e.target.closest("[data-ver]");
+    if (!b) return;
+    if (!await confirmDialog("Put this version back?", `“${entry.name}” as it is now is kept as a version, so you can change your mind.`, "Put back")) return;
+    b.disabled = true;
+    try {
+      await postJSON("/api/versions/restore", { share: entry.share, path: entry.rel, version: b.dataset.ver });
+      forget(entry);
+      toast("Older version put back", { type: "success" });
+      loadVersions(entry);
+      refreshView();
+    } catch (err) { toast(err.message, { type: "error" }); b.disabled = false; }
+  };
 }
 
 /* ------------------------------------------------------------ send between devices */
@@ -6469,6 +6506,8 @@ async function renderDevices() {
     return `<div class="row dev-row${dup ? " dup" : ""}"><span class="nm">${esc(d.name)}${d.current ? " (this one)" : ""}
       <span class="badge ${d.role === "view" ? "warn" : "secondary"}">${d.role === "view" ? "View-only" : "Full"}</span>
       ${dup ? `<span class="badge warn">${ICONS.dup}Probably an old copy of “${esc(dup.name)}”</span>` : ""}
+      ${d.paused ? `<br><span class="guard-note">${ICONS.note}<span>Its network drive is paused: it saved over or deleted <span class="num">${(d.paused.count || 0).toLocaleString()}</span> files in a few minutes (${esc(ago(d.paused.at))}). Check that computer, then allow it again. Deleted files are in the Trash; files it saved over have their older version in Info.</span>
+        <button class="btn xs" data-guard-resume="${esc(d.id)}">Allow again</button></span>` : ""}
       <br><small class="meta">Paired ${fmtDate(d.created)} · last used ${ago(d.last_seen)} · ${esc(d.ip || "")}</small>
       ${pl ? `<br><small class="meta">${ICONS.folder}Shares folders with the hub: ${pl.shares.length ? pl.shares.map(esc).join(", ") : "none chosen yet"} · ${pl.online ? "reachable now" : "out of reach right now"}. Turn this off in the Stargate app on the phone (Settings).</small>` : ""}
       <br><small class="meta">${d.cert ? `${ICONS.ok}Certificate until ${fmtDate(d.cert.expires)}${d.cert.seen ? ` · used ${ago(d.cert.seen)}` : " · not used yet"}` : "No certificate yet"}</small>
@@ -6549,6 +6588,13 @@ $("#main").addEventListener("click", async (e) => {
     if (!await confirmDialog("Unlink this computer?", "Its folders stop showing up here and its files leave the search index. You can link it again later.", "Unlink", true)) return;
     await postJSON("/api/links/remove", { id: u.dataset.unlink });
     state.info = await api("/api/shares").catch(() => state.info);
+    return renderDevices();
+  }
+  const g = e.target.closest("[data-guard-resume]");
+  if (g) {
+    if (!await confirmDialog("Allow this device to change files again?", "Only if you've checked that computer and know why it changed so many files.", "Allow again")) return;
+    try { await postJSON("/api/guard/resume", { dev: g.dataset.guardResume }); toast("Its network drive can change files again", { type: "success" }); }
+    catch (err) { toast(err.message, { type: "error" }); }
     return renderDevices();
   }
   const b = e.target.closest("[data-revoke]");

@@ -198,6 +198,11 @@ def hub_status(sg, h):
         "index_contents": bool(cfg.get("index_contents")),
         "keep_medium": cfg.get("keep_medium", True) is not False,
         "keep_awake": bool(cfg.get("keep_awake")),
+        "versions": cfg.get("versions", True) is not False,
+        "versions_usage": sg.VERSIONS.usage() if getattr(sg, "VERSIONS", None) else None,
+        "versions_days": cfg.get("versions_days") or 30,
+        "guard": cfg.get("guard", True) is not False,
+        "guard_files": cfg.get("guard_files") or 200, "guard_minutes": cfg.get("guard_minutes") or 5,
         "keep_awake_now": sg.keep_awake().status() if hasattr(sg, "keep_awake") else None,
         "smart": sg.SMART.status() if getattr(sg, "SMART", None) else {"state": "off"},
         "client_certs": cfg.get("client_certs", True) is not False,
@@ -298,6 +303,7 @@ def hub_route(h, path, method):
              or (path == "/api/local/connection" and data.get("on"))
              or (path == "/api/local/shares" and (data.get("op") == "add" or (data.get("op") == "access" and not data.get("readonly"))))
              or (path == "/api/local/settings" and (data.get("network_drive") or data.get("client_certs") is False
+                                                     or data.get("versions") is False or data.get("guard") is False
                                                      or data.get("clipboard_sync") or data.get("pc_view"))))
     if widen and not sg.STEPUP.ok(h.dev_id):
         return h.send_json({"error": "Type your PIN to confirm this.", "stepup": True}, 403)
@@ -341,6 +347,11 @@ def hub_route(h, path, method):
                 sg.save_cfg()
                 sg.keep_awake().set_enabled(cfg["keep_awake"])
                 sg.log_event(h.dev_id, "settings.keep_awake", "on" if cfg["keep_awake"] else "off")
+            for key in ("versions", "guard"):  # both on by default
+                if key in data:
+                    cfg[key] = bool(data[key])
+                    sg.save_cfg()
+                    sg.log_event(h.dev_id, f"settings.{key}", "on" if cfg[key] else "off")
             if "keep_medium" in data:  # off deletes the ones already made
                 cfg["keep_medium"] = bool(data["keep_medium"])
                 sg.save_cfg()
