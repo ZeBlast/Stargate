@@ -448,6 +448,8 @@ Documents are read on the computer that holds them, so a laptop's file never has
 
 Click a folder to look inside it, sorted by size.
 
+**Only one copy** (beside the computers) lists the shared folders with files that exist in one place only, biggest first: how much of each has no copy on another computer or another disk. Those are the files a broken disk or a lost laptop would take with it. **Back up…** opens a new wormhole from that folder, ready to point at a drive or another computer. A copy counts when the same file (same size, then the same SHA-256 fingerprint) is on another computer or on another disk of the same one; a second copy on the same disk doesn't. Fingerprints are worked out in the background, so a big library can show *still checking* for a while. Google Drive isn't counted, and a computer that has been off since the hub started isn't either (the card names it).
+
 **Nothing is copied that won't fit.** Before any copy, move, upload or offload starts, the hub checks that the destination has room and still leaves 1 GB free (`"min_free_mb"` in `config.json`). If not, it says so straight away instead of failing half-way.
 
 **Folder size limits.** On a folder's Storage page, click **Set a limit**. From 90 % full the folder shows a warning; a file that would take it past its limit is refused (an upload waiting in the landing zone stays there until there's room). Limits for a laptop's folders are set on that laptop, on its Stargate page (**Edit** on the folder, *Size limit*), so each computer stays in charge of its own disk.

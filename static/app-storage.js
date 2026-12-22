@@ -69,6 +69,7 @@ async function renderStorage(fresh) {
   html += `<div class="cols wide-side st-cols"><div class="st-main">`;
   for (const dev of d.devices) html += storageDevice(dev, d);
   html += `</div><aside class="col-side">`;
+  html += `<section class="card st-side copies-card" id="copiesCard"><div class="st-head"><span class="off-badge">${ICONS.dup}</span><div class="st-title"><b>Only one copy</b><small>Checking which folders have a copy elsewhere…</small></div></div></section>`;
   html += scrubCard(d.scrub);
   html += offloadCard(state.offload);
   html += viewCacheCard(d.devices);
@@ -77,6 +78,39 @@ async function renderStorage(fresh) {
   html += `</aside></div>`;
   $("#main").innerHTML = html;
   sizeMeters($("#main"));
+  loadCopies();
+}
+// Which folders have files with no copy on another computer or another
+// disk: those are the ones a broken disk would take with it.
+async function loadCopies() {
+  let r;
+  try { r = await api("/api/storage/copies"); } catch { return; }
+  const box = $("#copiesCard");
+  if (!box || parseHash().page !== "storage") return;
+  const list = (r.folders || []).filter((f) => f.bytes > 0);
+  const alone = list.filter((f) => f.single_bytes > 0);
+  const total = alone.reduce((n, f) => n + f.single_bytes, 0);
+  let h = `<div class="st-head"><span class="off-badge">${ICONS.dup}</span><div class="st-title"><b>Only one copy</b>
+    <small>${alone.length ? `${fmtSize(total)} in ${alone.length} folder${alone.length === 1 ? "" : "s"} is on one disk only` : list.length ? "Every folder has a copy on another computer or disk" : "Nothing indexed yet"}</small></div></div>`;
+  if (alone.length) {
+    h += `<div class="copies-rows">` + alone.slice(0, 6).map((f) => `<div class="copies-row"><div class="copies-top"><b>${esc(f.name)}</b><span class="muted">${esc(f.device)}</span><span class="grow"></span>
+      <span class="num">${fmtSize(f.single_bytes)}</span></div>${meter(f.single_bytes / Math.max(1, f.bytes), f.single_bytes / f.bytes > 0.5 ? "warn" : "soft")}
+      <div class="copies-bot"><small class="muted num">${Math.round(f.single_bytes / f.bytes * 100)}% of ${fmtSize(f.bytes)} only here${f.checking_bytes ? ` · ${fmtSize(f.checking_bytes)} still checking` : ""}</small>
+      ${isView() ? "" : `<button class="btn xs ghost" data-copies-backup="${esc(f.share)}" data-name="${esc(f.name)}">${ICONS.flow}Back up…</button>`}</div></div>`).join("") + `</div>`;
+  }
+  const notes = [];
+  if (r.checking) notes.push("Some files are still being compared: look again in a little while.");
+  if ((r.offline || []).length) notes.push(`Not counted: ${r.offline.map(esc).join(", ")} (switched off since the hub started).`);
+  notes.push("A copy counts when the same file (by fingerprint) is on another computer or another disk. Google Drive isn't counted.");
+  h += `<p class="muted st-note">${ICONS.info}<span>${notes.join(" ")}</span></p>`;
+  box.innerHTML = h;
+  sizeMeters(box);
+  box.onclick = (e) => {
+    const b = e.target.closest("[data-copies-backup]");
+    if (!b) return;
+    state.plPrefill = { name: `Back up ${b.dataset.name}`, trigger: { type: "drive" }, sources: [{ share: b.dataset.copiesBackup, path: "" }], only_new: true, layout: "keep" };
+    location.hash = "#/pipelines";
+  };
 }
 function storageDevice(dev, d) {
   const dv = devices().find((x) => x.id === dev.dev) || { id: dev.dev, name: dev.name, hue: 0, kind: dev.me ? "hub" : "link" };

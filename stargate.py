@@ -4167,6 +4167,8 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
                 return self.api_storage_folder()
             if path == "/api/storage/limit" and method == "POST":
                 return self.api_storage_limit()
+            if path == "/api/storage/copies" and method == "GET":
+                return self.send_json(copies_report())
             if path == "/api/storage/refresh" and method == "POST":
                 return self.api_storage_refresh()
             if path == "/api/handover/approve" and method == "POST":
@@ -9194,6 +9196,81 @@ class HubIndex:
                                                         "path": cr})
                         break
         return out, pending
+
+
+COPIES_HASH = 3000  # fingerprints asked for per look at the copies card, so it settles over a few looks
+
+
+def copies_report():
+    """Storage's "Only one copy": for each shared folder, how much of it has
+    no copy anywhere else. A copy counts when an identical file (same size,
+    then the same SHA-256) is on another computer, or on another disk of the
+    same one; a copy in the same folder, or on the same disk, doesn't. Files
+    with a same-size file elsewhere whose fingerprints aren't known yet are
+    "still checking", and their fingerprints are asked for in the background."""
+    disk = {}
+    for share, root in CFG["_shares"].items():
+        try:
+            disk[share] = os.stat(root).st_dev
+        except OSError:
+            disk[share] = None
+    online = INDEX.online()
+    for d in online:
+        if not LINKS.is_cloud(d):
+            INDEX.fresh(d)
+    # A computer that's off still counts with its last known list of files.
+    devs = [d for d in dict.fromkeys(online + list(INDEX.devs)) if not LINKS.is_cloud(d)]
+
+    def place(dev, share):
+        return (dev, disk.get(share)) if dev == "hub" else (dev, None)
+    by_size = {}
+    for d in devs:
+        info = INDEX.devs.get(d)
+        if not info:
+            continue
+        for size, items in info["by_size"].items():
+            by_size.setdefault(size, []).extend((d, sh, rel, mt) for sh, rel, mt in items)
+    folders, asked = {}, 0
+    for size, items in by_size.items():
+        for d, sh, rel, mt in items:
+            full_share = sh if d == "hub" else f"@link:{d}:{sh}"
+            if full_share == PC_SHARE or not can_see(full_share, rel):
+                continue
+            f = folders.setdefault((d, sh), {"files": 0, "bytes": 0, "single_files": 0, "single_bytes": 0,
+                                             "copied_bytes": 0, "checking_bytes": 0})
+            f["files"] += 1
+            f["bytes"] += size
+            here = place(d, sh)
+            others = [o for o in items if place(o[0], o[1]) != here]
+            if not others:
+                f["single_files"] += 1
+                f["single_bytes"] += size
+                continue
+            mine = INDEX.known(d, sh, rel, size, mt)
+            theirs = [INDEX.known(od, osh, orel, size, omt) for od, osh, orel, omt in others[:6]]
+            if mine and mine in theirs:
+                f["copied_bytes"] += size
+            elif mine and all(theirs) and len(others) <= 6:
+                f["single_files"] += 1
+                f["single_bytes"] += size
+            else:
+                f["checking_bytes"] += size
+                if asked < COPIES_HASH:
+                    if not mine:
+                        INDEX.want(d, sh, rel, size, mt)
+                        asked += 1
+                    for (od, osh, orel, omt), t in zip(others[:6], theirs):
+                        if not t and asked < COPIES_HASH:
+                            INDEX.want(od, osh, orel, size, omt)
+                            asked += 1
+    out = []
+    for (d, sh), f in folders.items():
+        full_share = sh if d == "hub" else f"@link:{d}:{sh}"
+        out.append({"dev": d, "device": INDEX.dev_name(d), "share": full_share, "name": sh, **f})
+    out.sort(key=lambda x: (-x["single_bytes"], x["device"], x["name"]))
+    offline = [l["name"] for l in LINKS.summary(include_cloud=False) if not l["online"] and l["id"] not in INDEX.devs]
+    return {"folders": out, "checking": sum(x["checking_bytes"] for x in out) > 0, "offline": offline,
+            "indexing": [INDEX.dev_name(d) for d in devs if d not in INDEX.devs]}
 
 
 def dev_of(share):

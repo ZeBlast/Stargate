@@ -98,6 +98,7 @@ async function renderPipelines() {
     try { await wmLib(); } catch (err) { localSet("plView", "list"); toast("Couldn't load the map, showing the list", { type: "error" }); return renderPipelines(); }
     if (parseHash().page !== "pipelines" || !$("#wmHost")) return;
     WormMap.mount($("#wmHost"), d);
+    plOpenPrefill();
     return;
   }
   const card = (p) => {
@@ -125,6 +126,14 @@ async function renderPipelines() {
     ${edit && d.templates.length ? `<section class="card pl-tpls"><div class="st-head"><span class="off-badge">${ICONS.star}</span><div class="st-title"><b>Start from a template</b><small>Filled in with what this hub knows.</small></div></div>
       <div class="pl-tpl-row">${d.templates.map((t) => `<button class="pl-tpl" data-pl-tpl="${esc(t.key)}"><b>${esc(t.title)}</b><small>${esc(t.text)}</small></button>`).join("")}</div></section>` : ""}
     </aside></div>`;
+  if (edit) plOpenPrefill();
+}
+// "Back up…" on Storage's Only one copy card opens a new wormhole from that folder.
+function plOpenPrefill() {
+  const p = state.plPrefill;
+  if (!p || isView()) return;
+  state.plPrefill = null;
+  editPipeline(p, true);
 }
 function plFolderOptions(sel, needWrite) {
   let h = offFolderOptions(sel, needWrite);

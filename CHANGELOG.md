@@ -13,6 +13,7 @@
 - **A device that changes lots of files is paused**: 200 saves over or deletes in 5 minutes over the network drive, and that device's drive can only read until you allow it again (PIN).
 - **On this day** on the home page: photos and videos taken on today's date in earlier years.
 - **Places** (off until you turn it on): photos grouped by the town they were taken in, named on the hub from its own list of towns, under Search › Places.
+- **Only one copy** on the Storage page: which folders have files on one disk only, with **Back up…** to start a wormhole from there.
 - **Troubleshooting**: [docs/troubleshooting.md](docs/troubleshooting.md), organised by what you see.
 - For developers: the tests run on GitHub for Windows, macOS and Linux; the page script is split over several files, and guest links and `--send` have their own modules.
 
