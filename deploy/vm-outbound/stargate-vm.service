@@ -1,0 +1,75 @@
+# Stargate on a cloud VM, vm-outbound profile.
+# Installed by setup-vm.sh as /etc/systemd/system/stargate-vm.service, with a
+# drop-in (stargate-vm.service.d/proxy.conf) that names the one address it may
+# reach: the VM platform's CONNECT proxy.
+[Unit]
+Description=Stargate (vm-outbound: dials out to the hub, listens on nothing)
+After=network-online.target clamav-daemon.service
+# The Published bind mount and the Inbox file system come from
+# /etc/fstab entries (setup-vm.sh writes them). Start only once they're
+# mounted, so the service's own view of the file system has them. A mount made
+# while the service is already running doesn't appear inside it.
+RequiresMountsFor=/srv/stargate/published /srv/stargate-inbox
+
+[Service]
+Type=simple
+# Its own low-privilege user, nothing else runs as it.
+User=stargate-vm
+Group=stargate-vm
+Environment=STARGATE_HOME=/var/lib/stargate-vm
+Environment=PYTHONDONTWRITEBYTECODE=1
+# The Python of the venv setup-vm.sh makes (outside
+# /opt/stargate, so updates keep it), with the pinned, hash-checked packages.
+# -I keeps PYTHONPATH, user site-packages and the current folder out; the app
+# adds its own folder itself.
+ExecStart=/opt/stargate-venv/bin/python3 -I /opt/stargate/stargate.py
+# A failed self-check (a listening socket appeared) exits with status 3:
+# don't come back from that by itself, someone should look.
+Restart=on-failure
+RestartPreventExitStatus=3
+RestartSec=10
+UMask=0077
+
+# What it can see of the VM. Everything is read-only except its own state
+# and the Inbox file system; /home, /root and /run/user are invisible, so
+# The VM user's home folder, other services' secrets and credentials are out of
+# reach whatever the app does.
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/stargate-vm /srv/stargate-inbox
+ReadOnlyPaths=/srv/stargate/published /opt/stargate /opt/stargate-venv
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# No ProcSubset=pid: it hides /proc/net, which the app reads
+# to prove it listens on nothing; without it the self-check fails closed and
+# the service never starts. ProtectProc=invisible still hides other processes.
+
+# No way to gain privileges or change the system.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+# Network (overlay or nothing): only the CONNECT proxy (allowed in the
+# drop-in) and the local socket of clamd. No other address at all, so even a
+# bug can't make it reach the internet or the hub any other way. It can't
+# listen either: a self-check stops it if a listening socket ever appears.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

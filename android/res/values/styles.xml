@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's own screens, dialogs and menus in the hub page's colours
+     (Day; values-night has Night). The same numbers as static/style.css. -->
+<resources>
+    <style name="Stargate" parent="@android:style/Theme.Material.Light">
+        <item name="android:colorPrimary">@color/sg_bg</item>
+        <item name="android:colorPrimaryDark">@color/sg_bg</item>
+        <item name="android:colorAccent">@color/sg_primary</item>
+        <item name="android:colorControlNormal">@color/sg_muted_fg</item>
+        <item name="android:colorControlActivated">@color/sg_primary</item>
+        <item name="android:colorButtonNormal">@color/sg_muted</item>
+        <item name="android:colorBackground">@color/sg_bg</item>
+        <item name="android:colorBackgroundFloating">@color/sg_popover</item>
+        <item name="android:windowBackground">@color/sg_bg</item>
+        <item name="android:statusBarColor">@color/sg_bg</item>
+        <item name="android:navigationBarColor">@color/sg_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:textColorPrimary">@color/sg_fg</item>
+        <item name="android:textColorSecondary">@color/sg_muted_fg</item>
+        <item name="android:textColorHint">@color/sg_muted_fg</item>
+        <item name="android:actionBarStyle">@style/Stargate.ActionBar</item>
+        <item name="android:alertDialogTheme">@style/Stargate.Dialog</item>
+    </style>
+
+    <style name="Stargate.ActionBar" parent="@android:style/Widget.Material.Light.ActionBar.Solid">
+        <item name="android:background">@color/sg_bg</item>
+        <item name="android:elevation">0dp</item>
+        <item name="android:titleTextStyle">@style/Stargate.ActionBar.Title</item>
+    </style>
+
+    <style name="Stargate.ActionBar.Title" parent="@android:style/TextAppearance.Material.Widget.ActionBar.Title">
+        <item name="android:textColor">@color/sg_fg</item>
+    </style>
+
+    <style name="Stargate.Dialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/sg_primary</item>
+        <item name="android:colorBackground">@color/sg_popover</item>
+        <item name="android:textColorPrimary">@color/sg_fg</item>
+        <item name="android:textColorSecondary">@color/sg_muted_fg</item>
+        <item name="android:colorControlNormal">@color/sg_muted_fg</item>
+        <item name="android:colorControlActivated">@color/sg_primary</item>
+    </style>
+</resources>

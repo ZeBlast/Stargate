@@ -1,0 +1,9 @@
+__pycache__/
+.secrets/
+.cache/
+config.json
+*.pyc
+android/build/
+.venv/
+.updates/
+*.sgb

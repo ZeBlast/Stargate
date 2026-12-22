@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Stargate: can't reach the Gateway</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/offline.css">
+</head>
+<body>
+<main class="off" aria-labelledby="offTitle">
+  <img class="off-logo" src="/icon.svg" alt="" width="56" height="56">
+  <h1 id="offTitle">Can't reach the Gateway</h1>
+  <p>Stargate runs on your hub computer, and this device can't reach it right now. Usually one of these:</p>
+  <ul>
+    <li>The hub computer is asleep, turned off, or restarting.</li>
+    <li>Stargate isn't running on it. Start it there from the Start menu.</li>
+    <li>This device isn't on your home network (Wi-Fi off, or you're away).</li>
+  </ul>
+  <p id="offStatus" class="off-status" role="status">Trying again every 10 seconds…</p>
+  <button id="offRetry" class="off-btn" type="button">Try again now</button>
+</main>
+<script src="/offline.js"></script>
+</body>
+</html>

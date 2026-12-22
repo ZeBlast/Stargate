@@ -1,0 +1,14 @@
+# Smart search's packages, installed only when it's turned on, into
+# .cache/smart/site (never into Python itself) with:
+#   python -m pip install --target .cache/smart/site --no-deps --require-hashes --only-binary=:all: -r requirements-smart.txt
+# These three are all the worker imports (checked 2026-12-09 by installing them
+# with --no-deps into an empty folder and running the model on the card).
+# Hashes: the Windows 64-bit wheels for Python 3.13 and 3.14, from PyPI.
+onnxruntime-directml==1.24.4 \
+    --hash=sha256:2f1031cb2281e5b27cca9efe0b9399317c7286e4d226f7a79d4ab79bbd94d19e \
+    --hash=sha256:51d86bb949488e572b00422f344990a4a81d982416d73b6c0e4ced2bcd423d19
+numpy==2.5.5 \
+    --hash=sha256:e0608d1585557b68dcb6a70a41654f7536567960afad79d91752d2863b242b68 \
+    --hash=sha256:20145b11776d2f7570cd61351b156a51d3a341822282095baa819d87272bc710
+tokenizers==0.23.3 \
+    --hash=sha256:1f0823bb00c5fdc98e487354d54dd55a03848d61a1a0bf29a68c77f24f3b26c3

@@ -1,0 +1,15 @@
+:root { color-scheme: light dark; --bg: #ffffff; --fg: #09090b; --muted-fg: #62626b; --border: #e4e4e7; --primary: #155dfc; --primary-fg: #ffffff; }
+@media (prefers-color-scheme: dark) { :root { --bg: #09090b; --fg: #fafafa; --muted-fg: #a1a1aa; --border: #27272a; --primary: #155dfc; } }
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg); }
+body { font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: grid; place-items: center; min-height: 100vh; padding: 24px 16px; }
+.off { max-width: 440px; width: 100%; }
+.off-logo { display: block; margin-bottom: 16px; }
+h1 { font-size: 22px; line-height: 1.25; margin: 0 0 8px; letter-spacing: -0.01em; }
+p, li { color: var(--muted-fg); }
+ul { padding-left: 20px; margin: 8px 0 16px; }
+li { margin: 4px 0; }
+.off-status { font-size: 13px; }
+.off-btn { font: 500 14px/1 inherit; font-family: inherit; padding: 10px 16px; border-radius: 8px; border: 1px solid var(--primary); background: var(--primary); color: var(--primary-fg); cursor: pointer; }
+.off-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.off-btn:disabled { opacity: .6; cursor: default; }

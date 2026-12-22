@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The hub page's Night colours (static/style.css, dark) -->
+    <color name="sg_bg">#04060F</color>
+    <color name="sg_fg">#E8EFFF</color>
+    <color name="sg_popover">#0D1330</color>
+    <color name="sg_primary">#2B7FFF</color>
+    <color name="sg_muted">#111A3A</color>
+    <color name="sg_muted_fg">#8FA1CC</color>
+</resources>

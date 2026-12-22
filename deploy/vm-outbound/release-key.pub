@@ -1,0 +1,5 @@
+# The Stargate release key (Ed25519, public half). A remote computer (the VM) installs a new
+# release only if tools/verify_release.py finds it signed by this key. The
+# private half is kept off every VM (with the APK signing key); it is
+# never in a release zip.
+stargate-release-ed25519 NwfrWmaf0jRxQ8r4ob1iAKbuq/QW/bgg7bZgDnxDUtY=

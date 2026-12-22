@@ -1,0 +1,6 @@
+three.js r187 (npm three@0.187.0), MIT. three.bundle.min.js is the "three" module plus these
+add-ons from examples/jsm, unmodified, bundled into one file with esbuild 0.24.0
+(--bundle --minify --format=iife) so that no module loading or outside URL is needed:
+controls/OrbitControls, postprocessing/{EffectComposer, RenderPass, ShaderPass,
+UnrealBloomPass, OutputPass, SMAAPass}. The bundle sets window.THREE to the three
+namespace with those add-ons added. To rebuild: tools/build_three.sh.

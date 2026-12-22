@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<!-- The README's overview diagram. Open in a browser at 1200x660 and screenshot at 2x
+     to make docs/images/overview.webp. -->
+<style>
+@font-face { font-family: "Geist"; src: url("../../../static/fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "GeistMono"; src: url("../../../static/fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Orbitron"; src: url("../../../static/fonts/Orbitron-Variable.ttf") format("truetype"); font-weight: 400 900; }
+:root { --bg: #04060f; --card: #0a0f22; --fg: #e8efff; --muted: #8fa1cc; --border: #1c2650; --primary: #2b7fff; --green: #34d399; --amber: #f5b301; }
+* { box-sizing: border-box; margin: 0; }
+body { width: 1200px; height: 660px; background: var(--bg); font-family: Geist, sans-serif; color: var(--fg); position: relative; overflow: hidden;
+  background-image: radial-gradient(1px 1px at 12% 18%, #ffffff55, transparent), radial-gradient(1px 1px at 72% 9%, #ffffff44, transparent), radial-gradient(1px 1px at 88% 62%, #ffffff33, transparent), radial-gradient(1px 1px at 34% 86%, #ffffff33, transparent), radial-gradient(1px 1px at 55% 40%, #ffffff22, transparent), radial-gradient(600px 380px at 50% 46%, #2b7fff14, transparent); }
+.home { position: absolute; left: 28px; top: 26px; width: 1144px; height: 520px; border: 1.5px dashed #2b7fff66; border-radius: 22px; }
+.tag { position: absolute; font: 600 11px/1 GeistMono, monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.home .tag { left: 22px; top: -7px; background: var(--bg); padding: 0 8px; color: #7fb0ff; }
+.card { position: absolute; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; display: flex; gap: 13px; align-items: center; box-shadow: 0 8px 24px #0008; }
+.card svg { flex: none; width: 34px; height: 34px; stroke: var(--primary); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.card b { display: block; font-weight: 600; font-size: 16px; }
+.card span { display: block; font-size: 12.5px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+.dev { left: 48px; width: 252px; }
+.hub { left: 480px; top: 150px; width: 280px; height: 250px; flex-direction: column; justify-content: center; text-align: center; border-color: #2b7fff99; box-shadow: 0 0 0 6px #2b7fff12, 0 0 60px #2b7fff30, 0 10px 30px #000a; }
+.hub .word { font: 800 22px/1 Orbitron, sans-serif; letter-spacing: .2em; }
+.hub .ring { width: 74px; height: 74px; }
+.hub code { font: 500 13px GeistMono, monospace; color: #b9cdf5; background: #111a3a; border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; margin-top: 6px; }
+.hub .k { font-size: 12.5px; color: var(--muted); }
+.store { left: 900px; width: 252px; }
+.store.ok svg { stroke: var(--green); } .store.warn svg { stroke: var(--amber); }
+.lbl { position: absolute; font-size: 12px; color: #a9bbe3; background: var(--bg); padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
+.net { position: absolute; left: 28px; top: 572px; width: 1144px; height: 62px; border: 1px solid #ffffff14; border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--muted); font-size: 14px; background: #ffffff05; }
+.net svg { width: 22px; height: 22px; stroke: #8fa1cc; fill: none; stroke-width: 1.6; }
+.net b { color: var(--fg); font-weight: 600; }
+svg.wires { position: absolute; inset: 0; width: 1200px; height: 660px; pointer-events: none; }
+</style></head>
+<body>
+<svg class="wires" viewBox="0 0 1200 660">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2b7fff"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#34d399"/></marker>
+  </defs>
+  <g fill="none" stroke="#2b7fff" stroke-width="2">
+    <path d="M300 118 C 400 118, 400 215, 478 222" marker-end="url(#a)"/>
+    <path d="M300 275 L 478 275" marker-end="url(#a)"/>
+    <path d="M302 432 C 400 432, 400 335, 478 328" marker-end="url(#a)" marker-start="url(#a)" stroke-dasharray="7 5"/>
+    <path d="M762 222 C 830 222, 830 118, 898 118" marker-end="url(#a)"/>
+    <path d="M762 275 L 898 275" marker-end="url(#a)"/>
+    <path d="M762 328 C 830 328, 830 432, 898 432" marker-end="url(#a)"/>
+  </g>
+  <path d="M1026 238 L 1026 160" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#g)"/>
+  <path d="M600 548 L 600 570" stroke="#ffffff30" stroke-width="2" stroke-dasharray="3 4"/>
+</svg>
+
+<div class="home"><div class="tag">Your home network</div></div>
+
+<div class="card dev" style="top:84px"><svg viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg><div><b>Phone</b><span>Browser, or the Android app for photo backup</span></div></div>
+<div class="card dev" style="top:241px"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg><div><b>Laptop or tablet</b><span>Any browser on the home Wi‑Fi</span></div></div>
+<div class="card dev" style="top:398px"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/></svg><div><b>Linked computer</b><span>Shares its own folders; it connects out, opens no port</span></div></div>
+
+<div class="card hub">
+  <svg class="ring" viewBox="0 0 64 64" style="stroke:#2b7fff;stroke-width:2.2"><circle cx="32" cy="32" r="24"/><circle cx="32" cy="32" r="16" stroke="#7fb0ff" stroke-dasharray="4 5"/><path d="M32 4v6M32 54v6M4 32h6M54 32h6" stroke-width="2.6"/><path d="M32 22l2.6 7.4L42 32l-7.4 2.6L32 42l-2.6-7.4L22 32l7.4-2.6z" fill="#2b7fff" stroke="none"/></svg>
+  <div class="word">STARGATE</div>
+  <div class="k">The hub: a PC that's usually on</div>
+  <code>stargate.py · web app + API</code>
+</div>
+
+<div class="card store" style="top:84px"><svg viewBox="0 0 24 24"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><div><b>Shared folders</b><span>Only the folders you choose</span></div></div>
+<div class="card store ok" style="top:241px"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><div><b>Landing zone</b><span>Every arrival is virus-checked first</span></div></div>
+<div class="card store warn" style="top:398px"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/></svg><div><b>.secrets</b><span>Certificate authority, PIN hash, devices</span></div></div>
+
+<div class="lbl" style="left:312px;top:140px">HTTPS + device certificate</div>
+<div class="lbl" style="left:312px;top:250px">HTTPS + device certificate</div>
+<div class="lbl" style="left:312px;top:400px">its own requests, answered</div>
+<div class="lbl" style="left:1036px;top:192px;color:#7fe3be">clean files</div>
+
+<div class="net"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/><path d="M4 4l16 16" stroke="#f87171"/></svg><span><b>The internet is never contacted</b> unless you turn on Google Drive. No accounts, no analytics, no update checks.</span></div>
+</body></html>

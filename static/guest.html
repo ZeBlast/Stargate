@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Shared with you</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="guest">
+<main class="g-wrap">
+  <header class="g-head">
+    <svg class="ring-mark" viewBox="0 0 64 64" aria-hidden="true"><defs><mask id="rmk1"><rect width="64" height="64" fill="#fff"/><circle cx="46.4" cy="17.6" r="8.2" fill="#000"/></mask></defs><circle class="rm-glow" cx="32" cy="32" r="15"/><circle class="rm-ring" cx="32" cy="32" r="23" mask="url(#rmk1)"/><path class="rm-star" d="M32 21Q33.76 30.24 43 32Q33.76 33.76 32 43Q30.24 33.76 21 32Q30.24 30.24 32 21Z"/><circle class="rm-dot" cx="48.3" cy="15.7" r="4.6"/></svg>
+    <div class="g-title">
+      <h1 id="gName">Opening…</h1>
+      <p id="gSub" class="hint"></p>
+    </div>
+    <button id="gZip" class="btn small" hidden>Save all as ZIP</button>
+  </header>
+  <nav id="gCrumbs" class="crumbs g-crumbs" aria-label="Folders"></nav>
+  <section id="gBody" aria-live="polite"></section>
+  <p class="hint g-foot" id="gFoot">You're viewing this as a guest: you can look at and save these files, nothing else. The link stops working at the time shown above.</p>
+</main>
+<div id="gView" class="g-view" hidden>
+  <div class="g-view-top">
+    <span id="gViewName" class="g-view-name"></span>
+    <a id="gViewSave" class="btn small" href="#" download>Save</a>
+    <button id="gViewClose" class="btn small ghost" aria-label="Close">Close</button>
+  </div>
+  <div id="gViewStage" class="g-view-stage"></div>
+  <button id="gPrev" class="g-nav g-prev" aria-label="Previous">‹</button>
+  <button id="gNext" class="g-nav g-next" aria-label="Next">›</button>
+</div>
+<script src="/guest.js"></script>
+</body>
+</html>

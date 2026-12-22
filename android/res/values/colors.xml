@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_bg">#1F6FEB</color>
+    <!-- The hub page's Day colours (static/style.css :root) -->
+    <color name="sg_bg">#EEF1FA</color>
+    <color name="sg_fg">#0B1230</color>
+    <color name="sg_popover">#FFFFFF</color>
+    <color name="sg_primary">#155DFC</color>
+    <color name="sg_muted">#E6EBF8</color>
+    <color name="sg_muted_fg">#4D5D8A</color>
+</resources>

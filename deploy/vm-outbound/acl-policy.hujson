@@ -1,0 +1,43 @@
+// Stargate's remote channel: the tailnet's access policy, for a VM that can
+// only dial out.
+//
+// Hosted Tailscale (the default): paste it into the admin console's Access
+// controls (https://login.tailscale.com/admin/acls/file) and save. If the
+// tailnet already has other rules, add this rule and the two tags to them
+// instead, and keep the rest of this shape. Self-hosted Headscale instead:
+// replace both "autogroup:admin" below with "owner@" (Headscale has no
+// autogroups in tagOwners) and load it with "policy.mode: file".
+//
+// The shape is deny-by-default and one-way, the other way round from a
+// normal server: the VM connects to the hub, never the reverse.
+//   - Only "accept" rules exist. Anything not listed is refused by every
+//     node's WireGuard packet filter, so this file is the whole allow list.
+//   - The VM (tag:stargate-vm) may open TCP connections to exactly one
+//     destination: the hub (tag:stargate-hub) on the channel port, 8767.
+//     Nothing else on the tailnet, and nothing else on the hub.
+//   - The hub appears in no "src": it starts no connection over the
+//     tailnet. Owner devices need no route to the VM at all (they never
+//     connect to it), and nothing may connect to the VM.
+//   - No SSH rules, no exit nodes or subnet routes approved automatically.
+//
+// tests/test_remote_channel.py parses this file and fails if any of that
+// changes. If you change "remote_channel.port" in the hub's config.json,
+// change it here too.
+{
+  "tagOwners": {
+    // Only the tailnet's admins (the owner) may put these tags on a device.
+    "tag:stargate-hub": ["autogroup:admin"],
+    "tag:stargate-vm": ["autogroup:admin"],
+  },
+
+  "acls": [
+    {
+      "action": "accept",
+      "src": ["tag:stargate-vm"],
+      "dst": ["tag:stargate-hub:8767"],
+      "proto": "tcp",
+    },
+  ],
+
+  "ssh": [],
+}
