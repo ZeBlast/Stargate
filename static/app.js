@@ -85,6 +85,7 @@ const ICONS = {
   code: '<svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   big: '<svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
+  similar: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="12" height="12" rx="2"/><path d="M8 4h11a2 2 0 012 2v11"/><path d="M5.5 16l3-3 2.5 2.5 1.5-1.5 2 2"/></svg>',
   dup: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 011-1h11"/><path d="M12 14.5h5M14.5 12v5"/></svg>',
   plusCircle: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>',
   sort: '<svg viewBox="0 0 24 24"><path d="M7 15l5 5 5-5M7 9l5-5 5 5"/></svg>',
@@ -3326,6 +3327,7 @@ const SMART = [
   { id: "docs", icon: "doc", title: "Documents", sub: "PDFs, Word, Excel, slides", q: "documents", sort: "new" },
   { id: "big", icon: "big", title: "Large files", sub: "Over 100 MB, biggest first", q: "size:>100mb", sort: "big" },
   { id: "dups", icon: "dup", title: "Duplicates", sub: "Same file in more than one place", view: "dups" },
+  { id: "similar", icon: "similar", title: "Similar photos", sub: "Bursts and near-identical shots", view: "similar" },
 ];
 
 /* ------------------------------------------------------------ command palette */
@@ -3523,6 +3525,7 @@ async function runSearch() {
   if (seq !== S.seq || !$("#sResults")) return;
   S.last = r;
   if (st.view === "dups") return paintDups(r);
+  if (st.view === "similar") return paintSimilar(r);
   paintChips(r, st.q);
   paintFilters(r, st.q);
   const list = r.results.map(searchEntry);
@@ -3731,6 +3734,71 @@ function paintDups(r) {
   $("#sResults").innerHTML = html;
   // the media index changed after the rows were built: renumber
   $("#sResults").querySelectorAll("[data-key]").forEach((el) => { const e = shown(el.dataset.key); const i = state.media.indexOf(e); if (i >= 0) el.dataset.idx = i; else delete el.dataset.idx; });
+}
+// Similar photos: sets of photos that look nearly the same and were taken
+// close together. The hub suggests one to keep in each set (the sharpest,
+// then the biggest); "Keep" can be ticked on any of them, and the others go
+// to the Trash, with Undo, through the usual delete.
+const SIM = { groups: [] };
+function paintSimilar(r) {
+  $("#sChips").innerHTML = ""; $("#sFilters").innerHTML = "";
+  const box = $("#sResults");
+  if (r.smart !== "ready") {
+    box.innerHTML = emptyState(ICONS.similar, r.smart === "off" ? "Similar photos needs smart search" : "Smart search is getting ready",
+      r.smart === "off" ? "Turn on Smart search under Menu › This computer. It looks at each photo on this PC, and then similar shots can be found here."
+        : esc(r.message || "Try again in a moment."));
+    return;
+  }
+  const all = [];
+  SIM.groups = (r.groups || []).map((g) => {
+    const list = g.files.map(searchEntry); all.push(...list);
+    return { list, keep: new Set(list.filter((e) => e.keep).map((e) => e.key)) };
+  });
+  state.shown = new Map(all.map((e) => [e.key, e]));
+  state.media = all.filter((e) => e.kind === "image" && e.online !== false);
+  const freeable = (r.groups || []).reduce((n, g) => n + g.freeable, 0);
+  let html = `<div class="res-head"><span><b class="fg">${SIM.groups.length.toLocaleString()} set${SIM.groups.length === 1 ? "" : "s"} of similar photos</b>${freeable ? ` · ${fmtSize(freeable)} could be freed` : ""}${r.total > SIM.groups.length ? ` · showing the first ${SIM.groups.length}` : ""}</span><span class="grow"></span>
+    ${SIM.groups.length > 1 && !isView() ? `<button class="btn small" data-sim-all>${ICONS.trash}Clean up every set</button>` : ""}</div>`;
+  if (r.progress) html += `<p class="sband-note">${ICONS.info}<span>Still looking at photos: <span class="num">${r.progress.done.toLocaleString()}</span> of <span class="num">${r.progress.total.toLocaleString()}</span>. More sets may show up.</span></p>`;
+  if (!SIM.groups.length) html += emptyState(ICONS.similar, "No similar photos found", "Photos that look nearly the same and were taken within a few minutes of each other show up here, such as bursts and retakes.");
+  SIM.groups.forEach((g, gi) => {
+    html += `<section class="sim-group" data-sim="${gi}"><div class="dup-head">${ICONS.similar}<b>${g.list.length} photos</b><span>${esc(fmtDate(g.list[0].taken || g.list[0].mtime))} · ${esc(g.list[0].device)}</span><span class="grow"></span>
+      ${isView() ? "" : `<button class="btn small ghost" data-sim-clean="${gi}">${ICONS.trash}Move the others to the Trash</button>`}</div>
+      <div class="sim-row">${g.list.map((e) => simItem(e, g)).join("")}</div></section>`;
+  });
+  html += `<p class="idx-note">${ICONS.info}<span>The suggested photo is the sharpest of the set (measured on this hub's photos), then the biggest. Photos go to the Trash, where you can put them back for 30 days.</span></p>`;
+  box.innerHTML = html;
+  tlSoon();
+  box.onclick = (ev) => {
+    const k = ev.target.closest("[data-sim-keep]");
+    if (k) {
+      ev.stopPropagation();
+      const g = SIM.groups[+k.closest("[data-sim]").dataset.sim];
+      const key = k.dataset.simKeep;
+      if (g.keep.has(key)) { if (g.keep.size > 1) g.keep.delete(key); else return toast("Keep at least one photo of the set", { type: "info" }); }
+      else g.keep.add(key);
+      k.closest(".sim-group").querySelectorAll("[data-sim-keep]").forEach((b) => {
+        const on = g.keep.has(b.dataset.simKeep);
+        b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); b.closest(".sim-item").classList.toggle("keep", on);
+      });
+      return;
+    }
+    const c = ev.target.closest("[data-sim-clean]");
+    if (c) return simClean([SIM.groups[+c.dataset.simClean]]);
+    if (ev.target.closest("[data-sim-all]")) return simClean(SIM.groups, true);
+  };
+}
+function simItem(e, g) {
+  const on = g.keep.has(e.key);
+  return `<div class="sim-item${on ? " keep" : ""}">${tlineTile(e)}
+    <button class="sim-keep${on ? " on" : ""}" data-sim-keep="${esc(e.key)}" aria-pressed="${on}">${ICONS.check}Keep</button>
+    <small class="muted num">${fmtSize(e.size)}</small></div>`;
+}
+async function simClean(groups, ask) {
+  const gone = groups.flatMap((g) => g.list.filter((e) => !g.keep.has(e.key)));
+  if (!gone.length) return toast("Nothing to clean up: every photo is ticked Keep", { type: "info" });
+  if (ask && !await confirmDialog(`Move ${gone.length} photos to the Trash?`, `From ${groups.length} sets, keeping the photos ticked Keep. You can put them back from the Trash for 30 days.`, "Move to the Trash", true)) return;
+  deleteEntries(gone);
 }
 // Results on a computer that's switched off can't be opened.
 $("#main").addEventListener("click", (e) => {

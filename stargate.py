@@ -7164,6 +7164,8 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
 
         if data.get("smart_only") and not (SEARCH and SEARCH.has("hub")):
             return self.send_json({})
+        if SEARCH and view == "similar":
+            return self.send_json(similar_photos(devs, seen, out))
         if SEARCH and view == "dups":
             groups = SEARCH.duplicates(names)
             for g in groups:
@@ -8448,6 +8450,71 @@ def smart_results(p, data, seen, out):
     except Exception as e:  # noqa: BLE001 - turned off mid-search, a locked database: Search answers without it
         print(f"  ! Smart search: {e}")
         return None
+
+
+def photo_sharpness(full):
+    """How sharp a photo looks: the spread of its edges on a small copy
+    (a blurred or shaken shot has soft edges, so a low number). None when
+    the photo can't be read here."""
+    if not HAVE_PIL:
+        return None
+    try:
+        from PIL import ImageFilter, ImageStat
+        with Image.open(full) as im:
+            im.draft("L", (640, 640))
+            im = ImageOps.exif_transpose(im).convert("L")
+            im.thumbnail((640, 640))
+            edges = im.filter(ImageFilter.FIND_EDGES)
+            w, h = edges.size
+            if w > 8 and h > 8:
+                edges = edges.crop((2, 2, w - 2, h - 2))  # the filter draws a frame round the picture
+            return round(ImageStat.Stat(edges).var[0], 2)
+    except Exception:  # noqa: BLE001 - a broken or odd photo is simply not ranked by sharpness
+        return None
+
+
+SIMILAR_GROUPS = 200
+
+
+def similar_photos(devs, seen, out):
+    """Search's "Similar photos": groups of photos that look nearly the same
+    and were taken close together, with the one to keep suggested: the
+    sharpest (hub photos are measured), then the biggest file."""
+    sm = SMART
+    if not sm or not sm.ready():
+        st = sm.status() if sm else None
+        return {"groups": [], "smart": "off" if not sm else "busy", "message": st["message"] if st else ""}
+    rows = [e for e in SEARCH.photo_candidates(stargate_search.parse("", devs)) if seen(e, e["dev"])]
+    try:
+        found = sm.similar(rows)
+    except Exception as e:  # noqa: BLE001 - the worker is busy or stopped: say so, don't fail the page
+        return {"groups": [], "smart": "busy", "message": str(e)}
+    if found is None:
+        return {"groups": [], "smart": "busy", "message": sm.status()["message"]}
+    groups = []
+    for files, score in found[:SIMILAR_GROUPS]:
+        ranked = []
+        for e in files:
+            sharp = None
+            if e["dev"] == "hub":
+                try:
+                    sharp = photo_sharpness(resolve(e["share"], e["path"]))
+                except (PathError, OSError):
+                    sharp = None
+            ranked.append((e, sharp))
+        ranked.sort(key=lambda x: (x[1] is not None, x[1] or 0, x[0].get("size") or 0), reverse=True)
+        items = []
+        for n, (e, sharp) in enumerate(ranked):
+            item = out({k: v for k, v in e.items() if k not in ("dev", "path")}, e["dev"])
+            item["keep"] = n == 0
+            item["sharpness"] = sharp
+            items.append(item)
+        size = sum(x.get("size") or 0 for x in items)
+        groups.append({"files": items, "score": score, "count": len(items),
+                       "freeable": size - (items[0].get("size") or 0)})
+    st = sm.status()
+    return {"groups": groups, "total": len(found), "smart": "ready",
+            "progress": {"done": st["done"], "total": st["total"]} if st["done"] < st["total"] and not req_dev() else None}
 
 
 SMART_SWITCH = threading.Lock()

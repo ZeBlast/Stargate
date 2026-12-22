@@ -177,6 +177,7 @@ Search can also find photos by what they show, not only by their names: type `do
 - The band follows the search's filters (`red car on laptop`, `sunset 2024`, `beach in:Holidays`) and each device's folder rules. Words that are filters (`photos`, `screenshots`, `pdf`, dates) aren't sent to the model.
 - **In a folder** too: type into *Filter this folder* and, above the folder's own name matches, a band shows the photos in that folder and the folders inside it that look like the words.
 - How strong a match must be to show: `smart_min` in config.json (default 0.003; higher shows fewer, surer matches).
+- **Similar photos** (a smart search on the Search page) finds sets of photos that look nearly the same and were taken within 15 minutes of each other: bursts, retakes and edited copies. In each set, Stargate suggests the one to keep: the sharpest (measured on the hub's own photos), then the biggest file. Tick **Keep** on any others you want, then **Move the others to the Trash** for one set or **Clean up every set** for all of them. They go to the Trash with Undo, like any delete. How alike photos must be is `similar_min` in config.json (default 0.93; higher finds fewer, closer matches), and how far apart in time `similar_window` (seconds, default 900).
 
 ## Timeline: everything, newest first
 

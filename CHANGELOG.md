@@ -8,6 +8,7 @@
 - **Send to Stargate** from a computer: `python stargate.py --send` and, on Windows, *Send to › Stargate* in File Explorer.
 - **Notifications when work finishes** (per browser, off until you turn them on), in fixed words that never name a file.
 - **A green check on Transfers** when every file of a job matched its original's fingerprint.
+- **Similar photos** on the Search page: bursts and near-identical shots in sets, with the sharpest suggested to keep and the rest one tap from the Trash (needs smart search).
 - **Troubleshooting**: [docs/troubleshooting.md](docs/troubleshooting.md), organised by what you see.
 - For developers: the tests run on GitHub for Windows, macOS and Linux; the page script is split over several files, and guest links and `--send` have their own modules.
 
