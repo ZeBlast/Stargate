@@ -36,6 +36,7 @@ jobs:
         shell: bash
         run: |
           git init -q --object-format=sha256 .
+          git config core.autocrlf false  # files exactly as committed (Windows would add CRLF)
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
           git fetch -q --depth 1 origin "${GITHUB_REF}"
           git checkout -q FETCH_HEAD
