@@ -188,6 +188,18 @@ Search can also find photos by what they show, not only by their names: type `do
 - Open a photo and swipe (or use the arrow keys) through the whole timeline: more are fetched as you go.
 - It's drawn from the hub's search index, so it opens even when a laptop is switched off (its files show greyed out). Google Drive isn't in the index, so it isn't in the Timeline.
 
+## On this day
+
+The home page shows **On this day** when the hub has photos or videos taken on today's date in earlier years: a row for each year ("2 years ago"), newest first. Click one to open it and swipe through the rest. It's drawn from the date each photo was taken (the camera's own record), so it needs nothing turned on, and each device sees only the folders it may open.
+
+## Places: photos by where they were taken (optional, off by default)
+
+Turn on **Places** under **Menu › This computer**. The hub then reads where each photo was taken (most phone photos carry it) and names the town from its own list of about 144,000 towns and cities (`data/places.tsv.gz`, from GeoNames), with no map service and nothing sent anywhere. **Search › Places** shows every place with how many photos were taken there; open one to see them.
+
+- A photo within about 50 km of a town gets that town ("Sintra, Portugal"); further out, the country; at sea, nothing.
+- Positions and place names are kept only in the hub's index (`.secrets/search.db`). Linked computers send a photo's position only while Places is on. Turning it off deletes every position and name from the index.
+- Photos you sent from the Android app with *photo locations* turned off have no position, so they aren't in Places.
+
 ## Away mode: phone and laptop without the hub
 
 When you're away from your PC (on a trip, at school), your phone can talk straight to your laptop, with the same app and the same look.

@@ -198,6 +198,7 @@ def hub_status(sg, h):
         "index_contents": bool(cfg.get("index_contents")),
         "keep_medium": cfg.get("keep_medium", True) is not False,
         "keep_awake": bool(cfg.get("keep_awake")),
+        "places": bool(cfg.get("places")),
         "versions": cfg.get("versions", True) is not False,
         "versions_usage": sg.VERSIONS.usage() if getattr(sg, "VERSIONS", None) else None,
         "versions_days": cfg.get("versions_days") or 30,
@@ -347,6 +348,15 @@ def hub_route(h, path, method):
                 sg.save_cfg()
                 sg.keep_awake().set_enabled(cfg["keep_awake"])
                 sg.log_event(h.dev_id, "settings.keep_awake", "on" if cfg["keep_awake"] else "off")
+            if "places" in data:  # on reads every photo's position again; off forgets them all
+                was = bool(cfg.get("places"))
+                cfg["places"] = bool(data["places"])
+                sg.save_cfg()
+                if sg.SEARCH and cfg["places"] and not was:
+                    sg.SEARCH.reread_photos()
+                elif sg.SEARCH and was and not cfg["places"]:
+                    sg.SEARCH.clear_places()
+                sg.log_event(h.dev_id, "settings.places", "on" if cfg["places"] else "off")
             for key in ("versions", "guard"):  # both on by default
                 if key in data:
                     cfg[key] = bool(data[key])

@@ -98,7 +98,7 @@ def extract(full, pil=None):
         return out
     try:
         if ext in EXIF_EXT and pil is not None:
-            out["taken"] = photo_taken(full, pil)
+            out["taken"], out["gps"] = photo_info(full, pil)
         elif size > MAX_TEXT_BYTES:
             pass
         elif ext in TEXT_EXT:
@@ -157,8 +157,15 @@ def office_text(full):
 
 def photo_taken(full, pil):
     """When a photo was taken, from its EXIF date (local time on the camera)."""
+    return photo_info(full, pil)[0]
+
+
+def photo_info(full, pil):
+    """(when a photo was taken, (lat, lon) where, or None) from its EXIF."""
+    import stargate_places
     with pil.open(full) as im:
         exif = im.getexif()
+        gps = stargate_places.photo_gps(exif)
         val = None
         try:
             val = exif.get_ifd(0x8769).get(36867)  # DateTimeOriginal
@@ -166,14 +173,14 @@ def photo_taken(full, pil):
             pass
         val = val or exif.get(306)  # DateTime
     if not val:
-        return None
+        return None, gps
     m = re.match(r"(\d{4}):(\d\d):(\d\d)[ T](\d\d):(\d\d):(\d\d)", str(val))
     if not m:
-        return None
+        return None, gps
     y, mo, d, h, mi, s = map(int, m.groups())
     if not (1980 <= y <= 2100):
-        return None
-    return int(time.mktime((y, mo, d, h, mi, s, 0, 0, -1)))
+        return None, gps
+    return int(time.mktime((y, mo, d, h, mi, s, 0, 0, -1))), gps
 
 
 # ================================================================ understanding a search
@@ -514,6 +521,12 @@ class SearchIndex:
             self.db.execute("ALTER TABLE files ADD COLUMN date INTEGER")
             self.db.execute("UPDATE files SET date = COALESCE(taken, mtime)")
         self.db.execute("CREATE INDEX IF NOT EXISTS files_date ON files(date, id)")
+        # Where a photo was taken (only while Places is on) and its place name.
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(files)")}
+        for col, typ in (("lat", "REAL"), ("lon", "REAL"), ("place", "TEXT")):
+            if col not in cols:
+                self.db.execute(f"ALTER TABLE files ADD COLUMN {col} {typ}")
+        self.db.execute("CREATE INDEX IF NOT EXISTS files_place ON files(place) WHERE place IS NOT NULL")
         self.fts = None
         for tok in ("trigram", "unicode61"):
             try:
@@ -546,7 +559,7 @@ class SearchIndex:
                 kind = kind_for(fname, is_dir)
                 todo = 0 if (not is_dir and extractable(fname)) else 1
                 if old:
-                    cur.execute("UPDATE files SET size=?, mtime=?, kind=?, ext=?, extracted=?, taken=NULL, date=? WHERE id=?",
+                    cur.execute("UPDATE files SET size=?, mtime=?, kind=?, ext=?, extracted=?, taken=NULL, date=?, lat=NULL, lon=NULL, place=NULL WHERE id=?",
                                 (size, mtime, kind, ext, todo, mtime, old[0]))
                     if self.fts:
                         cur.execute("UPDATE fts SET body='' WHERE rowid=?", (old[0],))
@@ -604,12 +617,63 @@ class SearchIndex:
         with self.lock:
             return self.db.execute("SELECT 1 FROM fts WHERE body != '' LIMIT 1").fetchone() is not None
 
-    def set_extracted(self, fid, text, taken):
+    def set_extracted(self, fid, text, taken, gps=None, place=None):
+        lat, lon = (gps[0], gps[1]) if gps else (None, None)
         with self.lock:
-            self.db.execute("UPDATE files SET extracted=1, taken=?, date=COALESCE(?, mtime) WHERE id=?", (taken, taken, fid))
+            self.db.execute("UPDATE files SET extracted=1, taken=?, date=COALESCE(?, mtime), lat=?, lon=?, place=? WHERE id=?",
+                            (taken, taken, lat, lon, place, fid))
             if self.fts and text:
                 self.db.execute("UPDATE fts SET body=? WHERE rowid=?", (text, fid))
             self.db.commit()
+
+    # ---------------------------------------------------------------- memories and places
+    def on_this_day(self, month, day, before_year, limit=24):
+        """Photos and videos taken on this day of the year in earlier years:
+        {year: [rows]} (at most `limit` a year), newest year first. Local time."""
+        md = f"{int(month):02d}-{int(day):02d}"
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT id, dev, share, path, name, kind, size, mtime, taken FROM files "
+                "WHERE dir=0 AND kind IN ('photo', 'video') AND taken IS NOT NULL "
+                "AND strftime('%m-%d', taken, 'unixepoch', 'localtime') = ? "
+                "AND CAST(strftime('%Y', taken, 'unixepoch', 'localtime') AS INTEGER) < ? "
+                "ORDER BY taken DESC LIMIT 2000", (md, int(before_year))).fetchall()
+        out = {}
+        for i, dev, share, path, name, kind, size, mtime, taken in rows:
+            y = int(time.strftime("%Y", time.localtime(taken)))
+            out.setdefault(y, []).append({"id": i, "dev": dev, "share": share, "path": path,
+                                          "parent": path.rsplit("/", 1)[0] if "/" in path else "", "name": name,
+                                          "dir": False, "kind": kind, "size": size or 0, "mtime": mtime, "taken": taken})
+        return dict(sorted(((y, v) for y, v in out.items()), reverse=True))
+
+    def places(self):
+        """[(place, count, newest photo row)] for every place, most photos first."""
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT place, COUNT(*) FROM files WHERE place IS NOT NULL AND dir=0 GROUP BY place ORDER BY COUNT(*) DESC, place").fetchall()
+        return rows
+
+    def place_photos(self, place, limit=5000):
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT id, dev, share, path, name, kind, size, mtime, taken FROM files WHERE place = ? AND dir=0 "
+                "ORDER BY COALESCE(taken, mtime) DESC LIMIT ?", (place, int(limit))).fetchall()
+        return [{"id": i, "dev": dev, "share": share, "path": path, "parent": path.rsplit("/", 1)[0] if "/" in path else "",
+                 "name": name, "dir": False, "kind": kind, "size": size or 0, "mtime": mtime, "taken": taken}
+                for i, dev, share, path, name, kind, size, mtime, taken in rows]
+
+    def clear_places(self):
+        """Places turned off: every photo's position and place name go."""
+        with self.lock:
+            self.db.execute("UPDATE files SET lat=NULL, lon=NULL, place=NULL WHERE lat IS NOT NULL OR place IS NOT NULL")
+            self.db.commit()
+
+    def reread_photos(self):
+        """Places turned on: read the photos again (only their details) for where they were taken."""
+        with self.lock:
+            n = self.db.execute("UPDATE files SET extracted=0 WHERE kind='photo' AND dir=0 AND extracted=1 AND lat IS NULL").rowcount
+            self.db.commit()
+        return n
 
     def status(self):
         with self.lock:

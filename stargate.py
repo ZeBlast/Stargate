@@ -64,6 +64,7 @@ import stargate_secure
 import stargate_activity
 import stargate_trash
 import stargate_versions
+import stargate_places
 import stargate_zip
 import stargate_collections
 import stargate_rotate
@@ -269,6 +270,9 @@ def default_config():
         # kept as an older version for versions_days, at most versions_per_file
         # per file. The guard pauses a device whose network drive saves over or
         # deletes guard_files files in guard_minutes.
+        # Places (see docs/guide.md): where each photo was taken, named on the hub
+        # from Stargate's own list of towns. Off until you turn it on.
+        "places": False,
         "versions": True,
         "versions_days": stargate_versions.DEFAULT_DAYS,
         "versions_per_file": stargate_versions.DEFAULT_PER_FILE,
@@ -3020,6 +3024,11 @@ def _cfg_int(key, default, low=1):
         return default
 
 
+def places_on():
+    """Places: where each photo was taken, kept in the hub's index. Off by default."""
+    return IS_HUB and bool(CFG.get("places"))
+
+
 def versions_on():
     return bool(VERSIONS) and CFG.get("versions", True) is not False
 
@@ -4200,6 +4209,10 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
                 return self.api_offload(path.rsplit("/", 1)[1])
             if path == "/api/search" and method == "POST":
                 return self.api_search()
+            if path == "/api/memories" and method == "GET":
+                return self.api_memories()
+            if path == "/api/places" and method == "GET":
+                return self.api_places()
             if path == "/api/timeline" and method == "POST":
                 return self.api_timeline()
             if path == "/api/meta" and method == "POST":
@@ -7267,6 +7280,45 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
             INDEX.fresh(dev)
         self.send_json({"ok": True})
 
+    def _index_out(self):
+        devs = [("hub", CFG["name"])] + [(l["id"], l["name"]) for l in LINKS.summary()]
+        names = dict(devs)
+        online = {"hub"} | {l["id"] for l in LINKS.summary() if l["online"]}
+        return (lambda e: index_entry_seen(e, e["dev"]),
+                lambda e: index_entry_out({k: v for k, v in e.items() if k not in ("dev", "path")}, e["dev"], names, online))
+
+    def api_memories(self):
+        """On this day: photos and videos taken on today's date in earlier years."""
+        if not SEARCH:
+            return self.send_json({"years": []})
+        seen, out = self._index_out()
+        now = time.localtime()
+        years = []
+        for y, rows in SEARCH.on_this_day(now.tm_mon, now.tm_mday, now.tm_year).items():
+            rows = [e for e in rows if seen(e)]
+            if rows:
+                years.append({"year": y, "ago": now.tm_year - y, "count": len(rows), "files": [out(e) for e in rows[:24]]})
+        self.send_json({"years": years, "day": time.strftime("%Y-%m-%d", now)})
+
+    def api_places(self):
+        """Places photos were taken (Places on): each with how many photos and the newest one."""
+        if not SEARCH or not places_on():
+            return self.send_json({"on": places_on(), "places": []})
+        seen, out = self._index_out()
+        q = self.parsed()[1]
+        want = str((q.get("place") or [""])[0])[:200]
+        if want:
+            rows = [e for e in SEARCH.place_photos(want) if seen(e)]
+            return self.send_json({"on": True, "place": want, "files": [out(e) for e in rows]})
+        places = []
+        for place, _n in SEARCH.places()[:300]:
+            rows = [e for e in SEARCH.place_photos(place) if seen(e)]
+            if rows:
+                places.append({"place": place, "count": len(rows), "cover": out(rows[0])})
+        places.sort(key=lambda p: (-p["count"], p["place"]))
+        self.send_json({"on": True, "places": places,
+                        "reading": SEARCH.status()["reading"]})
+
     def api_timeline(self):
         """Every file on the hub and linked computers, newest first
         (date taken, else modified), from the index alone: no other computer
@@ -9169,10 +9221,18 @@ def search_reader():
                             r["text"] = ""  # content search is off: only names and photo dates
                     else:
                         r = LINKS.call_json(dev, "extract", {"share": share, "path": path,
-                                                             "text": bool(CFG.get("index_contents") and CFG.get("index_linked_contents"))}, wait=60)
+                                                             "text": bool(CFG.get("index_contents") and CFG.get("index_linked_contents")),
+                                                             "gps": places_on()}, wait=60)
                 except (PathError, OSError, LinkError, ValueError):
                     r = {"text": "", "taken": None}
-                SEARCH.set_extracted(fid, (r.get("text") or "")[:stargate_search.MAX_TEXT_CHARS], r.get("taken"))
+                gps, place = None, None
+                if places_on() and isinstance(r.get("gps"), (list, tuple)) and len(r["gps"]) == 2:
+                    try:
+                        gps = (float(r["gps"][0]), float(r["gps"][1]))
+                        place = stargate_places.PLACES.name_of(*gps)
+                    except (TypeError, ValueError):
+                        gps = None
+                SEARCH.set_extracted(fid, (r.get("text") or "")[:stargate_search.MAX_TEXT_CHARS], r.get("taken"), gps, place)
                 time.sleep(0.01)
         except Exception as e:
             print(f"  ! Search reader: {e}")

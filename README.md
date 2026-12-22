@@ -107,6 +107,7 @@ runs the automated tests (on Windows, `run-tests-windows.bat` saves the results 
 - The Starmap is drawn with **three.js** (MIT, `static/vendor/three/`). PDFs are shown with **pdf.js** by Mozilla (Apache 2.0, `static/vendor/pdfjs/`).
 - **pypdf** (BSD) reads PDF text for search, **openpyxl** (MIT) reads Excel files, and **pillow-heif** (BSD) reads HEIC photos.
 - Smart search uses the **SigLIP** model (Apache 2.0) through **ONNX Runtime** (MIT), downloaded only if you turn it on.
+- Place names come from **GeoNames** (geonames.org, CC BY 4.0, towns of 1,000 people or more) and country names from ISO 3166 via **pycountry**, in `data/places.tsv.gz`.
 - Optional: **rclone** (MIT) connects Google Drive.
 
 ## License

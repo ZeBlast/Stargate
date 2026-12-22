@@ -1459,6 +1459,7 @@ function renderHome() {
   if (i.inbox) alerts.push(navLink("@inbox", "", `${ICONS.inbox}<span><b>${i.inbox} file${i.inbox === 1 ? "" : "s"} in your Inbox</b><small>Sent to this device</small></span>`, "alert"));
   if (xfer.active()) alerts.push(`<a class="alert" href="#/transfers">${ICONS.xfer}<span><b>${xfer.active()} transfer${xfer.active() === 1 ? "" : "s"} in progress</b><small class="num">${esc(xfer.summary())}</small></span></a>`);
   if (alerts.length) html += `<div class="alerts">${alerts.join("")}</div>`;
+  if (!i.away) html += `<div id="memSlot"></div>`;
   // Favourites, Albums and the device cards repeat the sidebar, so a wide
   // screen with the sidebar open shows only the map.
   html += `<div class="home-dup${mapOff ? " keep" : ""}"><div class="folders lib-row"><a class="folder" href="#/favourites">${ICONS.star}<span>Favourites</span><small class="muted num">${(state.coll.favs || []).length}</small></a>
@@ -1481,6 +1482,7 @@ function renderHome() {
   $("#main").innerHTML = html;
   mountHomePortal();
   mountStarmap();
+  mountMemories();
 }
 
 /* ------------------------------------------------------------ Starmap (home) */
@@ -3365,6 +3367,7 @@ const SMART = [
   { id: "big", icon: "big", title: "Large files", sub: "Over 100 MB, biggest first", q: "size:>100mb", sort: "big" },
   { id: "dups", icon: "dup", title: "Duplicates", sub: "Same file in more than one place", view: "dups" },
   { id: "similar", icon: "similar", title: "Similar photos", sub: "Bursts and near-identical shots", view: "similar" },
+  { id: "places", icon: "pin", title: "Places", sub: "Photos by where they were taken", view: "places" },
 ];
 
 /* ------------------------------------------------------------ command palette */
@@ -3556,6 +3559,7 @@ async function runSearch() {
   if (!st.q.trim() && !st.view && !st.sort) st.sort = "new";
   box.innerHTML = `<div class="rows">${'<div class="row"><span class="skel sk-thumb"></span><span class="skel sk-line"></span><span class="skel sk-meta"></span></div>'.repeat(6)}</div>`;
   let r;
+  if (st.view === "places") return paintPlaces(seq);
   if (SBAND.q !== st.q) { SBAND.q = st.q; SBAND.all = false; }
   try { r = await searchApi({ q: st.q, view: st.view, sort: st.sort, limit: 200, smart_limit: SBAND.all ? 500 : 50 }); }
   catch (err) { if (seq === S.seq) box.innerHTML = emptyState(ICONS.bad, "Search didn't work", esc(err.message)); return; }
@@ -3836,6 +3840,67 @@ async function simClean(groups, ask) {
   if (!gone.length) return toast("Nothing to clean up: every photo is ticked Keep", { type: "info" });
   if (ask && !await confirmDialog(`Move ${gone.length} photos to the Trash?`, `From ${groups.length} sets, keeping the photos ticked Keep. You can put them back from the Trash for 30 days.`, "Move to the Trash", true)) return;
   deleteEntries(gone);
+}
+// Places: photos grouped by the town they were taken in, worked out on the
+// hub from its own list of towns (off until turned on under This computer).
+async function paintPlaces(seq, place) {
+  $("#sChips").innerHTML = ""; $("#sFilters").innerHTML = "";
+  const box = $("#sResults");
+  let r;
+  try { r = await api("/api/places" + (place ? "?place=" + encodeURIComponent(place) : "")); }
+  catch (err) { if (seq === S.seq) box.innerHTML = emptyState(ICONS.bad, "Couldn't read places", esc(err.message)); return; }
+  if (seq !== S.seq || !$("#sResults")) return;
+  if (!r.on) {
+    box.innerHTML = emptyState(ICONS.pin, "Places is off", "Turn on Places under Menu › This computer. The hub then reads where each photo was taken and names the town from its own list. Nothing is sent anywhere.",
+      isView() ? "" : `<a class="btn" href="#/computer">${ICONS.hub}This computer</a>`);
+    return;
+  }
+  if (place) {
+    const list = (r.files || []).map(searchEntry);
+    state.shown = new Map(list.map((e) => [e.key, e]));
+    state.media = list.filter((e) => (e.kind === "image" || e.kind === "video") && e.online !== false);
+    box.innerHTML = `<div class="res-head"><button class="btn ghost small" data-place-back>${ICONS.chev}All places</button><span><b class="fg">${esc(place)}</b> · <span class="num">${list.length.toLocaleString()}</span> photo${list.length === 1 ? "" : "s"}</span></div>
+      <div class="sband-row place-grid">${list.map((e) => tlineTile(e)).join("")}</div>`;
+    tlSoon();
+  } else {
+    const ps = r.places || [];
+    const covers = ps.map((p) => searchEntry(p.cover));
+    state.shown = new Map(covers.map((e) => [e.key, e]));
+    box.innerHTML = `<div class="res-head"><span><b class="fg">${ps.length.toLocaleString()} place${ps.length === 1 ? "" : "s"}</b>${r.reading ? ` · still reading <span class="num">${r.reading.toLocaleString()}</span> files` : ""}</span></div>` +
+      (ps.length ? `<div class="place-cards">${ps.map((p, n) => `<button class="place-card" data-place="${esc(p.place)}"><span class="place-img">${covers[n].kind === "image" && covers[n].online !== false ? `<img loading="lazy" decoding="async" alt="" src="${thumbUrl(covers[n])}">` : ICONS.pin}</span>
+        <span class="place-nm"><b>${esc(p.place)}</b><small class="muted num">${p.count.toLocaleString()} photo${p.count === 1 ? "" : "s"}</small></span></button>`).join("")}</div>`
+        : emptyState(ICONS.pin, "No places yet", "Photos with a location (most phone photos) show up here once the hub has read them. Photos sent without their location have none."));
+  }
+  box.onclick = (e) => {
+    const b = e.target.closest("[data-place]");
+    if (b) { e.preventDefault(); return paintPlaces(++S.seq, b.dataset.place); }
+    if (e.target.closest("[data-place-back]")) return paintPlaces(++S.seq);
+  };
+}
+// On this day, on the home page: photos taken on today's date in earlier years.
+async function mountMemories() {
+  const slot = $("#memSlot");
+  if (!slot) return;
+  let r;
+  try { r = await api("/api/memories"); } catch { return; }
+  if (!slot.isConnected || !(r.years || []).length) return;
+  const all = [];
+  const html = r.years.map((y) => {
+    const list = y.files.map(searchEntry); all.push(...list);
+    return `<div class="mem-year"><div class="mem-h"><b>${y.ago === 1 ? "A year ago" : `${y.ago} years ago`}</b><span class="muted num">${y.year} · ${y.count.toLocaleString()}</span></div>
+      <div class="mem-row">${list.slice(0, 12).map((e) => tlineTile(e)).join("")}</div></div>`;
+  }).join("");
+  state.shown = new Map([...(state.shown || new Map()), ...all.map((e) => [e.key, e])]);
+  slot.innerHTML = `<section class="card mem-card" aria-label="On this day"><div class="mem-top">${ICONS.clock}<b>On this day</b><span class="muted">${esc(new Date().toLocaleDateString(undefined, { day: "numeric", month: "long" }))}</span></div>${html}</section>`;
+  slot.onclick = (e) => {
+    const t = e.target.closest("[data-key]");
+    if (!t) return;
+    const x = all.find((m) => m.key === t.dataset.key);
+    if (!x) return;
+    e.preventDefault(); e.stopPropagation();
+    openResult(x, all);
+  };
+  tlSoon();
 }
 // Results on a computer that's switched off can't be opened.
 $("#main").addEventListener("click", (e) => {

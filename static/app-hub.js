@@ -626,6 +626,7 @@ async function renderComputer() {
         <h2>Privacy and features</h2>
         ${sw("network_drive", s.network_drive, "Network drive", s.network_drive ? (s.drive_running ? `Running on port ${s.drive_port}. Open it from File Explorer.` : "On, but not running right now.") : "Off. Map your folders as a drive letter on other computers.")}
         ${sw("index_contents", s.index_contents, "Search inside documents", "Search finds words inside documents. The index stays on this PC.")}
+        ${sw("places", s.places, "Places", s.places ? "Photos are grouped by the town they were taken in (Search › Places). Positions and names stay in this PC's index; nothing is sent anywhere. Turning this off forgets them." : "Off. Turn on to group photos by where they were taken, worked out on this PC from its own list of towns.")}
         ${sw("keep_medium", s.keep_medium, "Keep medium images", s.keep_medium ? "Photos open at once: screen-size copies are kept, encrypted (about 15% of the photos' size). Turning this off deletes them." : "Off. Photos are resized each time you open them.")}
         ${sw("smart", s.smart && s.smart.state !== "off", "Smart search", `<span id="smartTxt">${smartLine(s.smart)}</span>`)}
         ${sw("client_certs", s.client_certs, "Device certificates", "Anything without its own certificate is refused. Leave on.")}
