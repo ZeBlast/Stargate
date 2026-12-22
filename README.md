@@ -64,7 +64,7 @@ You need **Python 3.11 or newer** on Windows, macOS or Linux.
 4. **Choose your folders** under **Menu › This computer › Shared folders**. A new hub shares only its own upload folder until you add more.
 5. On your other computers, choose **Join my hub** to link them.
 
-The [user guide](docs/guide.md) covers everything else: settings, linked computers, pipelines, Google Drive, the Android app and more.
+The [user guide](docs/guide.md) covers everything else: settings, linked computers, pipelines, Google Drive, the Android app and more. If something isn't working, [Troubleshooting](docs/troubleshooting.md) is organised by what you see.
 
 ## The Android app
 

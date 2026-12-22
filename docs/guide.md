@@ -2,6 +2,8 @@
 
 Everything Stargate does, and how to set it up. The [README](../README.md) has the short version.
 
+Something not working? See [Troubleshooting](troubleshooting.md), organised by what you see.
+
 ## 1. Install Python (once)
 
 Stargate needs **Python 3.11 or newer**.

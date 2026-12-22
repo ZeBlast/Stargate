@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Keep the hub awake during work** (off until you turn it on, *This computer*): the PC doesn't sleep by itself while transfers, wormholes or an automatic backup are running or waiting for tonight.
+- **Drop links**: a visitor on your home network can send you files from their phone. What they send waits, unopened, until you accept it, then goes through the virus check into *Drops*.
+- **Share to Stargate** from other apps (once it's installed as an app), and **paste files or screenshots** into a folder with Ctrl+V.
+- **Send to Stargate** from a computer: `python stargate.py --send` and, on Windows, *Send to › Stargate* in File Explorer.
+- **Notifications when work finishes** (per browser, off until you turn them on), in fixed words that never name a file.
+- **A green check on Transfers** when every file of a job matched its original's fingerprint.
+- **Troubleshooting**: [docs/troubleshooting.md](docs/troubleshooting.md), organised by what you see.
+- For developers: the tests run on GitHub for Windows, macOS and Linux; the page script is split over several files, and guest links and `--send` have their own modules.
+
 ## v17.30 (2026-12-21): a clean public start
 
 - **A README with pictures.** Screenshots of the Starmap, folders, the viewer, the Timeline, search and the phone layout, plus diagrams of how the pieces connect. The full user guide moved to [docs/guide.md](docs/guide.md).
