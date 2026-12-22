@@ -7546,6 +7546,16 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         sock.settimeout(60)
         return sock, addr
 
+    def server_bind(self):
+        # http.server.HTTPServer.server_bind looks up this computer's full
+        # network name (socket.getfqdn), which can hang for half a minute or
+        # more on a Mac or a network with slow reverse DNS. The hub never uses
+        # that name, so bind the socket and skip the lookup.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
+
 
 class TLSServer(Server):
     """Does the TLS handshake on the worker thread, so one slow or broken
