@@ -10,6 +10,11 @@ Nothing goes through the internet or any cloud service, unless you turn on Googl
 
 A **remote computer** (see "Remote computers over an outbound channel" below), such as a cloud VM, dials out to the hub over a tailnet and is then a linked computer with one read-only folder and one deposit-only Inbox. It's off by default; when it's on, the hub listens for it on its tailnet address only, and the home-network listener stays home-only.
 
+## Where the code is
+
+- **`stargate.py`** is the hub (and, with `--service`, a linked computer's agent): settings, state, the HTTP handler and most routes. Parts with a clear edge live in their own `stargate_*.py` modules. Most are plain helpers that know nothing of the hub; a few, like `stargate_control.py`, `stargate_guests.py` (guest and drop links, their records and the `/g/` routes, as a mixin of `Handler`) and `stargate_send.py` (`--send`), reach the hub's state through `sg`, the `stargate` module, which they're given (`stargate_guests.bind`, or passed in). New parts follow that pattern, one subject per module.
+- **The page script** is `static/app.js` and the files that continue it, which `index.html` loads in this order: `app.js` (the core: dialogs, folders, the viewer, uploads, transfers, the file manager), `app-storage.js`, `app-sharing.js`, `app-manage.js`, `app-hub.js`, `app-timeline.js`, then `app-start.js`, which starts the page. They're plain scripts sharing one global scope, like one file: a later file may use anything an earlier one defines, and nothing runs `boot()` until all are loaded. Each file's first lines say what's in it. Tests that check the page read them all together (`hubtest.page_script()`).
+
 ## Privacy: what stays where
 
 The goal is that your files, and facts *about* your files, never reach an outside service or anyone else on your network.

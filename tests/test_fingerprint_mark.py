@@ -63,8 +63,8 @@ class OnTheHub(unittest.TestCase):
             hub.stop()
 
     def test_page_shows_it(self):
-        with open(os.path.join(APP, "static", "app.js"), encoding="utf-8") as f:
-            js = f.read()
+        import hubtest
+        js = hubtest.page_script()
         i = js.index("function jobItemHtml(")
         self.assertIn("j.verified", js[i:i + 3000])
         self.assertIn("fp-ok", js[i:i + 3000])
