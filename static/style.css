@@ -2751,3 +2751,7 @@ html, body { overflow-anchor: none; }
   .day-head.land { animation: none; }
   .date-land, .v-fly, .v-ghost { display: none; }
 }
+
+/* Transfers: every file of the job matched its original's fingerprint */
+.fp-ok { display: inline-flex; vertical-align: -3px; margin-left: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--success, #16a34a); color: var(--background, #fff); }
+.fp-ok svg { width: 12px; height: 12px; margin: 2px; fill: none; stroke: currentColor; stroke-width: 3; }

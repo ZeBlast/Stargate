@@ -5135,7 +5135,9 @@ function jobItemHtml(j) {
     failed: a("retry", "Retry") + a("remove", "Clear"), cancelled: a("retry", "Retry") + a("remove", "Clear"), done: a("remove", "Clear") }[j.status] || "";
   const cur = j.status === "running" && j.current ? `<span class="cur">${esc(j.current)}</span>` : "";
   const phase = { scheduled: "Countdown", queued: "On the pad", running: j.current && j.current.startsWith("Virus") ? "Airlock" : "In flight", paused: "Holding", done: j.errors.length ? "Landed · held" : "Landed", failed: "Aborted", cancelled: "Scrubbed" }[j.status] || "";
-  return `<li class="job ${cls}"><span class="n">${phase ? `<span class="phase">${phase}</span>` : ""}${esc(j.label)} <span class="to">→ ${esc(j.to_label)}</span></span><span class="s num">${esc(jobStatusText(j))}</span>
+  // The green check: every file of a finished job matched its original's SHA-256 (all or nothing).
+  const fp = j.verified ? `<span class="fp-ok" role="img" aria-label="Fingerprint checked" data-tip="Fingerprint checked: every file matches its original (SHA-256)">${ICONS.check}</span>` : "";
+  return `<li class="job ${cls}"><span class="n">${phase ? `<span class="phase">${phase}</span>` : ""}${esc(j.label)} <span class="to">→ ${esc(j.to_label)}</span>${fp}</span><span class="s num">${esc(jobStatusText(j))}</span>
     ${arc(pct / 100, 24, "x-arc")}${cur}<span class="acts">${acts}</span></li>`;
 }
 let paintQueued = false;

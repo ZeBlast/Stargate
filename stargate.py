@@ -5952,7 +5952,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     @staticmethod
     def public_job(j):
-        return {k: v for k, v in j.items() if k not in ("items", "done", "policies", "cancel", "pause", "pkeys")}
+        out = {k: v for k, v in j.items() if k not in ("items", "done", "policies", "cancel", "pause", "pkeys")}
+        out["verified"] = job_verified(j)
+        return out
 
     def api_jobs(self):
         jobs = [self.public_job(j) for j in JOBS.list()]
@@ -9761,6 +9763,22 @@ def run_job(job, ctl):
         INDEX.mark_dirty(dev)
 
 
+def fingerprinted(job):
+    """One more file of this job whose copy was checked against the
+    original's SHA-256 (or that never left its drive). The Transfers page
+    shows the job's green check only when every file it placed counts."""
+    job["fp"] = job.get("fp", 0) + 1
+
+
+def job_verified(j):
+    """All or nothing: done, no problems, nothing held back, and every file
+    that was placed matched its original's fingerprint."""
+    r = j.get("results") or {}
+    placed = (j.get("files_done") or 0) - (r.get("skipped") or 0)
+    return bool(j.get("status") == "done" and not j.get("errors") and placed > 0 and not r.get("blocked")
+                and not r.get("held") and (j.get("fp") or 0) >= placed)
+
+
 def job_file(job, ctl, f, existing):
     """Copy or move one file. Returns what happened: placed, replaced,
     kept_both, renamed, identical (already there), skipped, blocked or held."""
@@ -9780,6 +9798,7 @@ def job_file(job, ctl, f, existing):
             ctl.add_bytes(size)
             if move:
                 remove_source(f, job)
+            fingerprinted(job)  # the same fingerprint is already there
             return "identical"
     dest = {"share": f["dshare"], "path": f["dpath"], "policy": f["policy"], "new_name": f["new_name"]}
     fs_check(f["dshare"], size)  # e.g. a FAT32 drive can't hold a 5 GB video
@@ -9807,11 +9826,13 @@ def job_file(job, ctl, f, existing):
             storage.SIZES.wrote(folder, size)
             storage.SIZES.wrote(os.path.dirname(src), -size)
             freed(job, f, size)
+            fingerprinted(job)  # renamed in place: not a byte was copied
             return outcome
         try:
             with open(src, "rb") as fh:
                 sha = copy_stream(fh.read, tmp, st.st_size, progress=ctl.add_bytes, cancel=ctl.stopped)
-            if CFG.get("verify_copies", True) and sha256_file(tmp) != sha:  # read the copy back from disk
+            checked = CFG.get("verify_copies", True)
+            if checked and sha256_file(tmp) != sha:  # read the copy back from disk
                 raise Damaged("the copy on disk doesn't match the original")
             _, outcome = place_file(tmp, folder, f["name"], f["policy"], f["new_name"] and safe_filename(f["new_name"]),
                                     sha=sha, mtime=st.st_mtime, trash=trash_fn(), hashes=get_hashes())
@@ -9822,6 +9843,8 @@ def job_file(job, ctl, f, existing):
         storage.SIZES.wrote(folder, size)
         if move:
             remove_source(f, job)
+        if checked:
+            fingerprinted(job)
         return outcome
     # Between computers: through the landing zone (virus check), with the
     # fingerprint checked on arrival and again at the destination.
@@ -9856,6 +9879,10 @@ def job_file(job, ctl, f, existing):
     st = r.get("status")
     if st != "delivered":
         return "blocked" if st == "blocked" else "held"
+    if not (dst_link and LINKS.is_cloud(dst_link[0])):
+        # Checked against `sha` on the way out of the landing zone, and by the
+        # linked computer as it saved it. (Google Drive gives nothing to check.)
+        fingerprinted(job)
     if move:
         remove_source(f, job)
     return r.get("outcome") or "placed"
