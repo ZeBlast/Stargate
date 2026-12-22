@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#eef1fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#04060f" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Stargate</title>
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-tile.svg">
+<link rel="preload" href="./fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<script src="demo-key.js"></script><script src="demo-shim.js"></script><script src="demo-ui.js"></script><script src="./theme.js"></script>
+<link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="demo.css">
+</head>
+<body>
+
+<section id="login" class="login" hidden>
+  <form id="loginForm" class="login-card">
+    <svg class="ring-mark lg" viewBox="0 0 64 64" aria-hidden="true"><defs><mask id="rmk1"><rect width="64" height="64" fill="#fff"/><circle cx="46.4" cy="17.6" r="8.2" fill="#000"/></mask></defs><circle class="rm-glow" cx="32" cy="32" r="15"/><circle class="rm-ring" cx="32" cy="32" r="23" mask="url(#rmk1)"/><path class="rm-star" d="M32 21Q33.76 30.24 43 32Q33.76 33.76 32 43Q30.24 33.76 21 32Q30.24 30.24 32 21Z"/><circle class="rm-dot" cx="48.3" cy="15.7" r="4.6"/></svg>
+    <p class="placard">CH 07 · SECURE</p>
+    <h1 id="loginTitle">Stargate</h1>
+    <p>Enter the PIN shown on the hub computer.</p>
+    <input id="pin" inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" placeholder="••••••" aria-label="PIN" required>
+    <button type="button" class="pin-kbd" id="pinKbd" aria-pressed="false">Letters or symbols in your PIN? <b>ABC</b></button>
+    <div class="pin-slots" id="pinSlots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <button type="submit" class="btn primary">Unlock</button>
+    <p id="gateOpen" class="gate-open" role="status" hidden></p>
+    <p id="loginError" class="error" role="alert"></p>
+    <p class="hint">Quicker: on the hub computer, open Stargate, go to Shuttles and press “Show a pairing code”, then scan it.</p>
+  </form>
+</section>
+
+<div id="app" class="shell" hidden>
+
+  <!-- Sidebar: every connected computer and its folders. Collapses to an icon
+       rail with Ctrl+B. On a phone the same list is the Devices tab. -->
+  <aside id="side" class="side" aria-label="Devices and folders">
+    <div class="brand">
+      <button class="brand-btn" data-go="home" data-tip="Starmap" data-tip-side="right">
+        <span class="brand-logo" aria-hidden="true"><svg class="ring-mark" viewBox="0 0 64 64" aria-hidden="true"><defs><mask id="rmk2"><rect width="64" height="64" fill="#fff"/><circle cx="46.4" cy="17.6" r="8.2" fill="#000"/></mask></defs><circle class="rm-glow" cx="32" cy="32" r="15"/><circle class="rm-ring" cx="32" cy="32" r="23" mask="url(#rmk2)"/><path class="rm-star" d="M32 21Q33.76 30.24 43 32Q33.76 33.76 32 43Q30.24 33.76 21 32Q30.24 30.24 32 21Z"/><circle class="rm-dot" cx="48.3" cy="15.7" r="4.6"/></svg></span>
+        <span><strong>Stargate</strong><small id="brandSub"></small></span>
+      </button>
+    </div>
+    <div class="side-search">
+      <button class="search-trigger" data-cmdk>
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+        <span>Search files…</span><kbd class="modkey">Ctrl K</kbd>
+      </button>
+    </div>
+    <nav id="sideNav" class="side-nav"></nav>
+    <div class="side-foot">
+      <div class="seg" id="themeSeg" role="radiogroup" aria-label="Theme">
+        <button data-theme-set="system" role="radio">Auto</button>
+        <button data-theme-set="light" role="radio">Light</button>
+        <button data-theme-set="dark" role="radio">Dark</button>
+      </div>
+      <button id="railTheme" class="icon-btn small rail-only" data-tip="Theme" data-tip-side="right" aria-label="Switch theme">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <div class="pane">
+    <div id="ftabs" class="ftabs" role="tablist" aria-label="Tabs"></div>
+    <header class="topbar">
+      <button id="sideToggle" class="icon-btn" aria-label="Toggle sidebar" data-tip="Toggle sidebar" data-kbd="Ctrl B">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+      </button>
+      <span class="v-sep" aria-hidden="true"></span>
+      <button id="backBtn" class="icon-btn" aria-label="Back" hidden>
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <nav id="crumbs" class="crumbs" aria-label="Location"></nav>
+      <button class="search-trigger top-search" data-cmdk>
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+        <span>Search every device…</span><kbd class="modkey">Ctrl K</kbd>
+      </button>
+      <button id="searchBtn" class="icon-btn only-phone" aria-label="Search" data-cmdk>
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+      </button>
+      <button id="tabSwitch" class="tab-switch only-phone" type="button" hidden aria-label="Tabs"><b>1</b></button>
+      <button id="menuBtn" class="icon-btn" aria-label="More options" data-tip="More">
+        <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+      </button>
+    </header>
+
+    <div id="toolbar" class="toolbar" hidden>
+      <div class="seg small" id="viewSeg" role="radiogroup" aria-label="View">
+        <button data-view="grid" role="radio" aria-label="Grid" data-tip="Grid"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg></button>
+        <button data-view="list" role="radio" aria-label="List" data-tip="List"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      </div>
+      <button id="groupDaysBtn" class="btn ghost small" aria-pressed="false" aria-label="Group by date" data-tip="Group by date"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M7 14h4M7 17h7"/></svg></button>
+      <div class="seg small" id="sortGroup" role="radiogroup" aria-label="Sort">
+        <button data-sort="date">Newest</button>
+        <button data-sort="name">Name</button>
+        <button data-sort="size">Size</button>
+      </div>
+      <div class="ffind" id="folderFind" role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="ffInput" type="search" placeholder="Filter this folder" aria-label="Filter this folder by name" autocomplete="off" spellcheck="false" enterkeyhint="search">
+        <kbd class="ffind-kbd" aria-hidden="true">Ctrl F</kbd>
+        <button type="button" class="ffind-x" data-ff-clear aria-label="Clear the filter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <span class="grow"></span>
+      <span id="thumbPrep" class="thumb-prep" role="status" hidden></span>
+      <span id="folderStats" class="stats"></span>
+      <button id="selectBtn" class="btn ghost small"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Select</button>
+      <button id="newFolderBtn" class="btn small"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M12 10.5v5M9.5 13h5"/></svg>New folder</button>
+      <button id="uploadBtn" class="btn primary small"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Upload</button>
+    </div>
+
+    <main id="main"></main>
+  </div>
+
+  <div id="menu" class="menu" role="menu" hidden>
+    <div class="menu-group">
+      <button id="sendFromDeviceBtn"><svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-7z"/></svg>Send files from this device…</button>
+      <button id="clipBtn"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/></svg><span data-name-key="clip">Portals</span>&nbsp;<small class="muted">shared clipboard</small><kbd class="menu-kbd">Ctrl+Shift+V</kbd></button>
+      <button id="landingBtn"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span data-name-key="landing">Airlock</span>&nbsp;<small class="muted">virus check</small></button>
+      <label class="menu-check"><span>Plain names (no space theme)</span><span class="switch"><input type="checkbox" id="plainNamesToggle"><span></span></span></label>
+      <label class="menu-check"><span>Use the system scroll bar</span><span class="switch"><input type="checkbox" id="sysBarToggle"><span></span></span></label>
+      <label class="menu-check"><span>Remove hidden photo details when sharing</span><span class="switch"><input type="checkbox" id="cleanShareToggle"><span></span></span></label>
+    </div>
+    <div class="menu-group">
+      <button id="pairBtn"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg><span data-name-key="pair">Pair a shuttle</span></button>
+      <button id="devicesBtn"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg>Devices</button>
+      <button id="driveBtn"><svg viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13l2-8h10l2 8M7 16.5h.01"/></svg>Open as a network drive</button>
+      <button id="setupBtn"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>Set up this device</button>
+      <button id="certBtn"><svg viewBox="0 0 24 24"><circle cx="8" cy="14" r="4"/><path d="M11 11l8-8M16 6l2 2M14 8l2 2"/></svg>This device's certificate</button>
+    </div>
+    <div class="menu-group" id="phoneGroup" hidden>
+      <span class="menu-label">This phone</span>
+      <p class="menu-note" id="phoneNote" hidden></p>
+      <button data-phone="backup"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M5 20h14"/></svg>Back up photos now</button>
+      <button data-phone="clipboard"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/></svg>Send this phone's clipboard</button>
+      <button data-phone="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 01-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 010-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 014 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 010 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>Phone settings…</button>
+      <button data-phone="cache"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Clear what viewing left on this phone</button>
+      <button data-phone="reload"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/></svg>Reload</button>
+    </div>
+    <div class="menu-group only-phone">
+      <span class="menu-label">Theme</span>
+      <div class="seg" id="themeSeg2" role="radiogroup" aria-label="Theme">
+        <button data-theme-set="system" role="radio">Auto</button>
+        <button data-theme-set="light" role="radio">Light</button>
+        <button data-theme-set="dark" role="radio">Dark</button>
+      </div>
+    </div>
+    <div class="menu-group">
+      <button id="shortcutsBtn" class="no-phone"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>Keyboard shortcuts<kbd>?</kbd></button>
+      <button id="logoutBtn"><svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>Log out</button>
+    </div>
+  </div>
+
+  <div id="selectBar" class="select-bar" hidden>
+    <span class="sel-count"><span id="selCount" class="badge">0</span>selected</span>
+    <div class="sel-actions">
+      <button id="selShare" class="btn">Share</button>
+      <button id="selDownload" class="btn">Save</button>
+      <button id="selSend" class="btn">Send to…</button>
+      <button id="selMove" class="btn">Move to…</button>
+      <button id="selCopy" class="btn">Copy to…</button>
+      <button id="selZip" class="btn">Save as ZIP</button>
+      <button id="selFav" class="btn">Favourite</button>
+      <button id="selAlbum" class="btn">Add to album</button>
+      <button id="selRename" class="btn">Rename</button>
+      <button id="selInfo" class="btn">Info</button>
+      <button id="selDelete" class="btn danger">Delete</button>
+    </div>
+    <button id="selDone" class="btn ghost">Done</button>
+  </div>
+
+  <button id="uploadFab" class="fab only-phone" aria-label="Upload to this folder">
+    <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+  </button>
+  <input id="fileInput" type="file" multiple hidden>
+
+  <!-- Transfers: live progress, speed and time left for everything moving. -->
+  <section id="dock" class="dock" hidden aria-live="polite">
+    <div id="dockHead" class="dock-head">
+      <span class="ring" id="dockRing"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15"/><circle id="dockRingArc" cx="18" cy="18" r="15"/></svg></span>
+      <span class="dock-title"><strong id="dockTitle">Transfers</strong><small id="dockSub"></small></span>
+      <svg class="spark" id="dockSpark" viewBox="0 0 100 28" preserveAspectRatio="none"><path id="dockSparkPath" d=""/></svg>
+      <button id="dockToggle" class="icon-btn small" aria-label="Show or hide the list" aria-expanded="true"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+      <button id="dockClose" class="icon-btn small" aria-label="Hide"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <ul id="dockList" class="dock-list"></ul>
+  </section>
+
+  <!-- Phone tab bar -->
+  <nav class="tabbar only-phone" aria-label="Sections">
+    <button data-tab="browse" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>Devices</span></button>
+    <button data-tab="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Search</span></button>
+    <button data-tab="transfers"><svg viewBox="0 0 24 24"><path d="M7 4v14M3 14l4 4 4-4M17 20V6M13 10l4-4 4 4"/></svg><span>Transfers</span><b id="tabBadge" hidden></b></button>
+    <button data-tab="more"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg><span>More</span></button>
+  </nav>
+</div>
+
+<aside id="peek" class="peek" hidden aria-label="Preview"></aside>
+
+<section id="viewer" class="viewer" hidden aria-modal="true" role="dialog">
+  <div class="viewer-top">
+    <button id="vClose" class="icon-btn" aria-label="Close">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <span class="v-title"><span id="vName" class="v-name"></span><small id="vMeta" class="v-meta"></small></span>
+    <span id="vCount" class="v-count"></span>
+  </div>
+  <div id="vStage" class="v-stage"></div>
+  <button id="vPrev" class="v-nav prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button id="vNext" class="v-nav next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+  <nav id="vStrip" class="v-strip" aria-label="Other files here" hidden></nav>
+  <div class="viewer-bottom">
+    <button id="vShare" class="btn">
+      <svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 002 2h10a2 2 0 002-2v-6"/></svg> Share
+    </button>
+    <a id="vDownload" class="btn" download>
+      <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> Save
+    </a>
+    <button id="vInfo" class="btn">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg> Info
+    </button>
+    <button id="vFav" class="btn" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg> <span>Favourite</span>
+    </button>
+    <button id="vRotL" class="btn icon" aria-label="Rotate left" title="Rotate left" hidden>
+      <svg viewBox="0 0 24 24"><path d="M4 4v6h6"/><path d="M4.5 10a8 8 0 111.9 7.9"/></svg>
+    </button>
+    <button id="vRotR" class="btn icon" aria-label="Rotate right" title="Rotate right" hidden>
+      <svg viewBox="0 0 24 24"><path d="M20 4v6h-6"/><path d="M19.5 10a8 8 0 10-1.9 7.9"/></svg>
+    </button>
+    <button id="vFolder" class="btn ghost" hidden>Show in folder</button>
+    <button id="vFull" class="btn ghost" hidden>Full resolution</button>
+  </div>
+</section>
+
+<!-- Panel for pickers and details: a centred dialog on a computer, a drawer
+     from the bottom on a phone (swipe it down to close). -->
+<section id="sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="sheet-card">
+    <span class="drag-handle" aria-hidden="true"></span>
+    <div class="sheet-head">
+      <strong id="sheetTitle"></strong>
+      <button id="sheetClose" class="icon-btn small" aria-label="Close">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div id="sheetBody" class="sheet-body"></div>
+  </div>
+</section>
+
+<!-- Confirm / ask for a name (replaces the browser's own pop-ups). -->
+<section id="dialog" class="dialog" hidden role="alertdialog" aria-modal="true" aria-labelledby="dlgTitle" aria-describedby="dlgText">
+  <form id="dlgForm" class="dialog-card">
+    <span class="drag-handle" aria-hidden="true"></span>
+    <h2 id="dlgTitle"></h2>
+    <p id="dlgText"></p>
+    <input id="dlgInput" autocomplete="off" spellcheck="false" hidden>
+    <div class="dialog-actions">
+      <button type="button" class="btn" id="dlgCancel">Cancel</button>
+      <button type="submit" class="btn primary" id="dlgOk">OK</button>
+    </div>
+  </form>
+</section>
+
+<!-- Command palette: search files on every device, jump to folders, run actions. -->
+<section id="cmdk" class="cmdk" hidden role="dialog" aria-modal="true" aria-label="Search and commands">
+  <div class="cmdk-card">
+    <div class="cmdk-input">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+      <input id="cmdkInput" type="text" placeholder="Search files, folders and devices… try “photos from july”" autocomplete="off" spellcheck="false"
+        role="combobox" aria-expanded="true" aria-controls="cmdkList" aria-autocomplete="list" enterkeyhint="search">
+      <button id="cmdkClose" class="icon-btn small" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div id="cmdkChips" class="cmdk-chips"></div>
+    <div id="cmdkList" class="cmdk-list" role="listbox"></div>
+    <div class="cmdk-foot">
+      <span><kbd>↑</kbd><kbd>↓</kbd>to move</span><span><kbd>↵</kbd>to open</span><span><kbd>Esc</kbd>to close</span>
+      <span class="grow"></span><span id="cmdkStatus"></span>
+    </div>
+  </div>
+</section>
+
+<div id="ctx" class="ctx" role="menu" hidden></div>
+<div id="dropHint" class="drop-hint" hidden></div>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<section id="toaster" class="toaster" aria-live="polite" aria-label="Notifications"></section>
+<p id="liveSay" class="sr-only" aria-live="polite"></p>
+
+<script src="./app.js"></script>
+</body>
+</html>

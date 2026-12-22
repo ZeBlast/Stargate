@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stargate privacy policy</title>
+<meta name="description" content="How Stargate handles your data, including Google Drive data. In short: it stays on your own PC.">
+<link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="landing.css">
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="./" aria-label="Stargate home">
+    <img src="images/favicon.svg" alt="" width="28" height="28">
+    <span class="wordmark">STARGATE</span>
+  </a>
+  <nav class="nav-links" aria-label="Sections" style="display:flex">
+    <a href="./">Home</a>
+  </nav>
+</header>
+
+<main class="doc">
+  <h1>Privacy policy</h1>
+  <p class="date">Effective 22 December 2026</p>
+
+  <p><b>In short:</b> Stargate is software you run on your own computer. We, the people who publish it, run no server for it and receive none of your data. What Stargate stores stays on your PC, and it talks to outside services only when you turn them on.</p>
+
+  <h2>Who this covers</h2>
+  <p>This policy covers the Stargate program (for Windows, macOS and Linux), the Stargate Android app, and this website. "We" means the Stargate project, which publishes the software at <a href="https://github.com/ZeBlast/Stargate">github.com/ZeBlast/Stargate</a>. "Your hub" means the computer you run Stargate on.</p>
+
+  <h2>What Stargate stores, and where</h2>
+  <p>Everything below is kept on your hub, in Stargate's own folder. None of it is sent to us.</p>
+  <ul>
+    <li>Your settings: which folders you share, device names and roles, and other choices you make.</li>
+    <li>Security data: the hub's own certificate authority, each paired device's certificate, and a hash of your PIN (never the PIN itself).</li>
+    <li>An activity log of what happened on the hub (for example, a device paired or a file arrived), which you can read and clear.</li>
+    <li>Thumbnails, a search index of file names, dates and document text, and, if you turn on smart search, a numeric fingerprint of each photo's contents, worked out on your PC, that lets you search by what's in a photo.</li>
+  </ul>
+  <p>Phones, laptops and the Android app talk only to your hub, over your home network, using certificates your hub issued. They keep no copies of files you only view.</p>
+
+  <h2>Google Drive</h2>
+  <p>Google Drive support is optional and <b>off by default</b>. Nothing reaches Google unless you turn it on and sign in with your Google account.</p>
+  <ul>
+    <li><b>What it asks for.</b> When you add an account you choose one of three kinds of access, and Stargate shows you what each asks Google for before you sign in. <b>Read-only</b> (recommended) asks for Google's <code>drive.readonly</code> permission, to read your Drive. <b>Stargate folder only</b> asks for <code>drive.file</code>, which reaches only files in a folder named Stargate that it makes. <b>Read and write</b> asks for Google's full <code>drive</code> permission, because Google offers no narrower permission that works with folders you already have.</li>
+    <li><b>What it does with it.</b> Stargate uses that access only to list, show, copy and (with read and write) change files in the Drive folders you pick, when you ask it to. It reads your account's email address only to name the account in the app.</li>
+    <li><b>Where it goes.</b> Your Drive files and your sign-in tokens travel only between Google and your hub, and the tokens are stored on your hub. They are never sent to us or to anyone else.</li>
+    <li><b>What we never do.</b> We don't receive, sell, share or transfer your Google data. It is not used for advertising, and not used to develop, improve or train AI or machine-learning models. Nobody but you can read it.</li>
+    <li><b>Encryption.</b> You can have the hub encrypt a folder before it goes to Drive, so Google can't read its contents.</li>
+    <li><b>Turning it off.</b> Remove the account in Stargate to delete its tokens from your hub. You can also revoke Stargate's access at any time in your Google account's security settings.</li>
+  </ul>
+  <p>Stargate's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+  <h2>Other optional connections</h2>
+  <ul>
+    <li><b>Proton Drive.</b> If you turn on sharing through Proton Drive, your hub connects to Proton to share the files you choose, using your own Proton account.</li>
+    <li><b>A remote computer.</b> If you set one up, it reaches your hub over your own private network (a tailnet you run). We are not part of that connection.</li>
+    <li><b>Installing.</b> On its first start, Stargate downloads a few pinned, hash-checked Python packages from PyPI.</li>
+    <li><b>Smart search.</b> If you turn it on, the hub downloads its packages from PyPI and its image model from Hugging Face, once. Your photos are then analysed on your PC; none are uploaded.</li>
+    <li><b>Updates.</b> Stargate never checks for updates by itself. If you give it a link to a release, it downloads that file, and installs it only if it carries the Stargate signature.</li>
+  </ul>
+  <p>These downloads send nothing about you or your files beyond what any download does (such as your IP address, seen by the server you download from). Stargate has no accounts, no analytics, no ads and no crash reporting. Its pages load no fonts or scripts from the web.</p>
+  <p>Arriving files are checked by the virus scanner already on your PC (Microsoft Defender or ClamAV), on your PC.</p>
+
+  <h2>This website</h2>
+  <p>This site is a set of static pages hosted by GitHub Pages. It uses no cookies, no analytics and no trackers, and loads nothing from other sites. The preview runs entirely in your browser with example pictures; nothing you do there is sent anywhere. GitHub, as the host, may keep standard server logs such as IP addresses; see <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</p>
+
+  <h2>Children</h2>
+  <p>Stargate is not directed at children under 13, and we knowingly collect no data from anyone.</p>
+
+  <h2>Changes</h2>
+  <p>If this policy changes, the new version is published on this page with a new effective date. Earlier versions stay in the site's history on GitHub.</p>
+
+  <h2>Contact</h2>
+  <p>Questions about privacy? Open an issue at <a href="https://github.com/ZeBlast/Stargate/issues">github.com/ZeBlast/Stargate/issues</a>.</p>
+</main>
+
+<footer class="foot">
+  <span class="wordmark small">STARGATE</span>
+  <nav aria-label="Footer">
+    <a href="./">Home</a>
+    <a href="https://github.com/ZeBlast/Stargate">GitHub</a>
+    <a href="https://github.com/ZeBlast/Stargate/blob/main/LICENSE">License (MIT)</a>
+  </nav>
+</footer>
+</body>
+</html>

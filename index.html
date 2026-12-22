@@ -1,3 +1,148 @@
-# Stargate
-A personal file hub that runs on its owner's own computer, used only by its owner.
-[Privacy policy](privacy)
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stargate: your own private file hub</title>
+<meta name="description" content="Stargate is a private file hub that runs on your own PC. Your phone and laptops reach it over your home Wi-Fi. No cloud, no accounts.">
+<link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="landing.css">
+</head>
+<body>
+<a class="skip" href="#what">Skip to the details</a>
+
+<header class="nav">
+  <a class="brand" href="./" aria-label="Stargate home">
+    <img src="images/favicon.svg" alt="" width="28" height="28">
+    <span class="wordmark">STARGATE</span>
+  </a>
+  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="navlinks">Menu</button>
+  <nav id="navlinks" class="nav-links" aria-label="Sections">
+    <a href="#what">Features</a>
+    <a href="#private">Privacy</a>
+    <a href="#get-started">Get started</a>
+    <a href="https://github.com/ZeBlast/Stargate">GitHub</a>
+    <a class="btn small" href="demo/">Try the preview</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="hero-text">
+      <p class="eyebrow">Free and open source · Windows, macOS, Linux</p>
+      <h1><span class="wordmark big">STARGATE</span></h1>
+      <p class="lede">Your own private file hub. Your PC serves your phone and laptops over your home Wi-Fi. No cloud, no accounts.</p>
+      <div class="cta">
+        <a class="btn" href="demo/">Try the preview</a>
+        <a class="btn ghost" href="https://github.com/ZeBlast/Stargate/releases">Get Stargate</a>
+      </div>
+      <p class="fine">The preview runs in your browser with example pictures. Nothing is installed and nothing is sent anywhere.</p>
+    </div>
+    <a class="hero-shot" href="demo/" aria-label="Open the preview">
+      <img src="images/starmap.webp" width="1440" height="900" alt="The Stargate starmap: the hub PC in the middle, its shared folders and a linked laptop around it">
+    </a>
+  </section>
+
+  <section id="what" class="band">
+    <h2>What you can do</h2>
+    <p class="sub">Everything runs on the PC you already have. Every other device just opens it in a browser.</p>
+    <div class="cards">
+      <article class="card">
+        <img src="images/folder.webp" width="1440" height="900" loading="lazy" alt="A folder of holiday photos in Stargate, shown as a grid sorted by date">
+        <h3>Browse every folder</h3>
+        <p>Open the folders you choose to share from any phone or laptop at home, with thumbnails, sorting and filters.</p>
+      </article>
+      <article class="card">
+        <img src="images/viewer.webp" width="1440" height="900" loading="lazy" alt="The Stargate viewer showing a full-size landscape photo">
+        <h3>Look at anything</h3>
+        <p>Swipe through full-size photos and videos. PDFs, Word, Excel, Markdown, ZIPs, audio, HEIC and RAW open right in the browser.</p>
+      </article>
+      <article class="card">
+        <img src="images/timeline.webp" width="1440" height="900" loading="lazy" alt="The timeline: photos from every device grouped by day">
+        <h3>A timeline of everything</h3>
+        <p>Photos and videos from every device in one stream, grouped by day, with a date bar to jump through the years.</p>
+      </article>
+      <article class="card">
+        <img src="images/search.webp" width="1440" height="900" loading="lazy" alt="Search results across the hub and a linked laptop">
+        <h3>Find anything</h3>
+        <p>Search every device at once by name, date or the words inside documents. Optional smart search finds photos by what's in them, worked out on your own PC.</p>
+      </article>
+      <article class="card">
+        <img src="images/phone.webp" width="1206" height="1266" loading="lazy" alt="Stargate on two phones: the starmap and a folder of flower photos">
+        <h3>Your phone, at home</h3>
+        <p>Send photos and files to the PC, browse and share. The Android app adds automatic photo backup and a shared clipboard.</p>
+      </article>
+      <article class="card text-card">
+        <div class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg></div>
+        <h3>Every computer in one place</h3>
+        <p>A linked laptop's folders show up on the hub without copying anything over. Plugged-in drives can join too, once you say so.</p>
+        <h3>Tidies up for you</h3>
+        <p>Pipelines copy or move files on their own: when a drive is plugged in, when your phone comes home, or on a schedule.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="how" class="band">
+    <h2>How it fits together</h2>
+    <p class="sub">One small program runs on your PC. Your devices connect to it directly at home, each with its own certificate.</p>
+    <figure class="diagram">
+      <img src="images/overview.webp" width="2400" height="1320" loading="lazy" alt="Diagram: a phone, a laptop and a linked computer connect to the Stargate hub over HTTPS with a device certificate. The hub serves only the folders you choose, has the PC's virus scanner check every arrival in a landing zone first, and keeps its keys in a private folder. It goes online only for features you turn on, such as Google Drive.">
+    </figure>
+  </section>
+
+  <section id="private" class="band">
+    <h2>Private by design</h2>
+    <ul class="points">
+      <li><b>It stays at home.</b> Once it's set up, Stargate talks only to your own devices. It goes online only for things you start yourself, like Google Drive or smart search. No accounts, no analytics, and it never checks for updates by itself.</li>
+      <li><b>Encrypted everywhere.</b> The hub makes its own certificate authority. Each paired device gets its own certificate, and the hub won't finish a connection without one.</li>
+      <li><b>Invisible to strangers.</b> It doesn't announce itself on the network, and unpaired devices see no names, folders or files.</li>
+      <li><b>Safe arrivals.</b> Incoming files wait in a landing zone while your PC's virus scanner (Microsoft Defender or ClamAV) checks them, and every copy is checked against its fingerprint.</li>
+      <li><b>Your phone keeps no copies.</b> Viewed files aren't cached, and what a viewer leaves behind on a computer is encrypted and deleted when it closes.</li>
+    </ul>
+  </section>
+
+  <section id="google-drive" class="band">
+    <h2>Google Drive, if you want it</h2>
+    <div class="two">
+      <div>
+        <p>Stargate can show folders from your Google Drive next to your own. It's <b>off by default</b> and nothing changes until you turn it on and sign in.</p>
+        <p>When you add a Google account you choose what Stargate may do:</p>
+        <ul class="plain">
+          <li><b>Read-only</b> (recommended): asks Google only to read your Drive.</li>
+          <li><b>Stargate folder only</b>: Google's <code>drive.file</code> permission, which reaches only a folder named Stargate that it makes for you.</li>
+          <li><b>Read and write</b>: Google's full Drive permission, because Google has no narrower permission that works with folders you already have. Stargate still uses only the folders you pick.</li>
+        </ul>
+      </div>
+      <div>
+        <p>Your files and your sign-in go <b>only between Google and your own PC</b>. Nothing is sent to us or to anyone else, nothing is sold, and nothing is used for advertising or to train AI. Folders can be encrypted on the hub so Google can't read them.</p>
+        <p>You can remove the account in Stargate at any time, and revoke its access in your Google account settings. The <a href="privacy">privacy policy</a> has the details.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="get-started" class="band">
+    <h2>Get started</h2>
+    <p class="sub">You need Python 3.11 or newer on Windows, macOS or Linux.</p>
+    <ol class="steps">
+      <li><b>Download</b> the latest release from <a href="https://github.com/ZeBlast/Stargate/releases">GitHub</a> and run <code>start-windows.bat</code>, <code>start.command</code> (Mac) or <code>./start.sh</code> (Linux). It opens in your browser.</li>
+      <li><b>Make this computer the hub</b> on the PC that's usually on, and note the PIN it shows.</li>
+      <li><b>Pair your phone:</b> Menu › Pair a shuttle › Show a pairing code, then scan it.</li>
+      <li><b>Choose your folders</b> under Menu › This computer › Shared folders.</li>
+      <li>On your other computers, choose <b>Join my hub</b>.</li>
+    </ol>
+    <p class="more">The <a href="https://github.com/ZeBlast/Stargate/blob/main/docs/guide.md">user guide</a> covers everything else. Want to look first? <a href="demo/">Try the preview</a>.</p>
+  </section>
+</main>
+
+<footer class="foot">
+  <span class="wordmark small">STARGATE</span>
+  <nav aria-label="Footer">
+    <a href="https://github.com/ZeBlast/Stargate">GitHub</a>
+    <a href="privacy">Privacy policy</a>
+    <a href="https://github.com/ZeBlast/Stargate/blob/main/LICENSE">License (MIT)</a>
+  </nav>
+</footer>
+<script src="landing.js"></script>
+</body>
+</html>
