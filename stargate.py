@@ -4074,6 +4074,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path.startswith("/api/clip") and self.app_auth():
                 self.dev_id = None
                 return self.clip_route(path, method, "This computer's app", "app")
+            if path == "/api/app/send" and method == "POST" and self.app_auth():
+                # stargate.py --send (or Send to > Stargate) on the hub PC itself
+                self.dev_id = None
+                return self.receive_sent("hub", CFG.get("name") or HOSTNAME)
             if path == "/api/app/signin" and method == "POST" and self.app_auth():
                 # The launcher opens this computer's browser signed in.
                 page = str(self.read_json().get("page") or "")
@@ -6375,6 +6379,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # The Stargate app on a linked computer syncing its clipboard.
             name = LINKS.name_of(lid)
             return self.clip_route("/api/clip" if path == "/link/clip" else "/api/clip/put", method, name, "link:" + lid)
+        if path == "/link/send":
+            # stargate.py --send (or Send to > Stargate) on a linked computer
+            if channel:
+                self.drain()
+                return self.error_json(403, "A remote computer can't send files to the hub this way")
+            return self.receive_sent(lid, LINKS.name_of(lid))
         if path == "/link/client-certs":
             # Away mode: which device certificates this laptop should accept.
             self.drain()
@@ -6450,6 +6460,52 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.drain()
         return self.error_json(404, "Not found")
 
+    def receive_sent(self, from_id, from_name):
+        """One file from `stargate.py --send` (the body is the file). Like any
+        arrival it goes through the landing zone's virus check, into
+        <upload folder>/From <computer>/<the folders it was in>."""
+        n = int(self.headers.get("Content-Length") or 0)
+        name = safe_filename(urllib.parse.unquote(self.headers.get("X-Name") or ""))
+        sub = [safe_filename(urllib.parse.unquote(x)) for x in (self.headers.get("X-Path") or "").split("/") if x][:20]
+        want = (self.headers.get("X-Sha256") or "").lower()
+        up = CFG.get("upload_share")
+        if not up or up not in (CFG.get("_shares") or {}) or up in (CFG.get("_readonly") or ()) or LANDING is None:
+            self.drain()
+            return self.error_json(409, "The hub's upload folder isn't available")
+        if n <= 0:
+            self.drain()
+            return self.error_json(400, "That file is empty")
+        folder = "/".join(["From " + safe_filename(from_name or "a computer")] + sub)
+        try:
+            space_check(up, folder, n)
+        except NoSpace as e:
+            self.drain()
+            self.close_connection = True
+            return self.error_json(507, str(e))
+        item_id, slot = LANDING.new_slot(name)
+        h, left = hashlib.sha256(), n
+        try:
+            with open(slot, "wb") as f:
+                while left > 0:
+                    chunk = self.rfile.read(min(CHUNK, left))
+                    if not chunk:
+                        raise ConnectionResetError
+                    f.write(chunk)
+                    h.update(chunk)
+                    left -= len(chunk)
+            if want and h.hexdigest() != want:
+                raise Damaged("it changed on the way")
+        except Damaged as e:
+            shutil.rmtree(os.path.dirname(slot), ignore_errors=True)
+            return self.error_json(400, f"Not sent: {e}. Try again.")
+        except BaseException:
+            self.close_connection = True
+            shutil.rmtree(os.path.dirname(slot), ignore_errors=True)
+            raise
+        LANDING.submit(item_id, name, {"share": up, "path": folder}, from_dev=from_id, sha256=h.hexdigest(), kind="send")
+        log_event(from_id, "send.received", name, bytes=n)
+        return self.send_json({"ok": True, "id": item_id, "name": name, "folder": f"{up}/{folder}"})
+
     def api_link_new(self):
         self.drain()
         link_code = make_link_code(LINKS.new_code(), CFG["_port"])
@@ -6462,6 +6518,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         for gid, g in guests_all().items():  # files a visitor sent through a drop link
             if "drop" in g:
                 devs["guest:" + gid] = {"name": f"Visitor ({g.get('label') or 'drop link'})"}
+        if LINKS:
+            for lid in LINKS.links():
+                devs.setdefault(lid, {"name": LINKS.name_of(lid)})
+        devs.setdefault("hub", {"name": CFG.get("name") or "This PC"})
         def where(d):
             if d["share"].startswith("@inbox:"):
                 dev = devs.get(d["share"][7:])
@@ -8323,6 +8383,83 @@ def cmd_trust_ca():
 # ================================================================ linked computer mode
 
 LINK_PATH = os.path.join(SECRETS_DIR, "link.json")
+
+
+def send_plan(paths):
+    """[(full path, [folders it's in], name)] for `--send`: files as they are,
+    folders with everything inside them (hidden files and folders left out)."""
+    out = []
+    for p in paths:
+        p = os.path.abspath(os.path.expanduser(p))
+        if os.path.isdir(p):
+            base = os.path.dirname(p.rstrip("/\\")) or p
+            for root, dirs, files in os.walk(p):
+                dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                rel = os.path.relpath(root, base).replace("\\", "/").split("/")
+                for f in sorted(files):
+                    if not f.startswith("."):
+                        out.append((os.path.join(root, f), rel, f))
+        elif os.path.isfile(p):
+            out.append((p, [], os.path.basename(p)))
+        else:
+            raise SystemExit(f"Not found: {p}")
+    return out
+
+
+def cmd_send(paths):
+    """stargate.py --send FILE...: one request per file to the running hub."""
+    import http.client
+    plan = send_plan(paths)
+    if not plan:
+        sys.exit("Nothing to send (empty folders and hidden files are left out).")
+    link = load_link()
+    if link:
+        if link.get("remote_profile"):
+            sys.exit("This is a remote computer: it can't send files to the hub this way.")
+        agent = LinkAgent(argparse.Namespace(cfg=CFG), link)
+        where, path = link.get("hub_name") or link["hub"], "/link/send"
+        connect, headers = (lambda: agent.conn(timeout=600)), agent.headers
+    else:
+        try:
+            with open(os.path.join(SECRETS_DIR, "app-token"), encoding="ascii") as f:
+                tok = f.read().strip()
+        except OSError:
+            sys.exit("Stargate isn't running on this computer. Start it, then send again.")
+        port = int(os.environ.get("STARGATE_PORT") or CFG.get("port", 8765))
+        ctx = ssl.create_default_context(cafile=CA_CERT)
+        ctx.check_hostname = False  # loopback, pinned to this hub's own CA
+        where, path = "this PC's upload folder", "/api/app/send"
+        connect = lambda: http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=600)  # noqa: E731
+        headers = lambda extra: {"Authorization": f"App {tok}", "X-Stargate": "1", "Host": f"127.0.0.1:{port}",  # noqa: E731
+                                 "Origin": f"https://127.0.0.1:{port}", **extra}
+    print(f"Sending {len(plan)} file{'' if len(plan) == 1 else 's'} to {where}...")
+    failed = 0
+    for full, rel, name in plan:
+        size = os.path.getsize(full)
+        try:
+            if not size:
+                raise OSError("it's empty")
+            digest = sha256_file(full)
+            c = connect()
+            try:
+                with open(full, "rb") as f:
+                    c.request("POST", path, body=f, headers=headers({
+                        "Content-Type": "application/octet-stream", "Content-Length": str(size),
+                        "X-Name": urllib.parse.quote(name), "X-Path": "/".join(urllib.parse.quote(x) for x in rel),
+                        "X-Sha256": digest}))
+                r = c.getresponse()
+                data = json.loads(r.read() or b"{}")
+            finally:
+                c.close()
+            if r.status != 200:
+                raise OSError(data.get("error") or f"the hub answered {r.status}")
+            print(f"  sent  {'/'.join(rel + [name])}  ({storage.fmt(size)}) -> {data.get('folder')}")
+        except (OSError, ValueError, ssl.SSLError) as e:
+            failed += 1
+            print(f"  NOT sent  {'/'.join(rel + [name])}: {e}")
+    print("Done. The hub virus-checks each file before it goes into the folder." if not failed
+          else f"{failed} of {len(plan)} weren't sent.")
+    return 1 if failed else 0
 
 
 def load_link():
@@ -11700,6 +11837,9 @@ def main():
                     help="put a hub back from a backup file (with Stargate stopped); devices reconnect by themselves")
     ap.add_argument("--replace", action="store_true",
                     help="with --restore: allow replacing a different hub or linked computer (asks you to type it)")
+    ap.add_argument("--send", nargs="+", metavar="FILE",
+                    help="send files (and folders) to the hub, through its virus check: from a linked computer, "
+                         "or on the hub itself into its upload folder. Stargate must be running.")
     ap.add_argument("--service", action="store_true",
                     help="run in the background as started by the Stargate shortcut: the hub, or on any other "
                          "computer the link to the hub plus its page at http://127.0.0.1:8764")
@@ -11707,7 +11847,7 @@ def main():
 
     fresh = not os.path.exists(CONFIG_PATH)
     if (fresh and os.path.exists(LINK_PATH) and not args.service
-            and not (args.link or args.share or args.unlink or args.restore or args.backup)):
+            and not (args.link or args.share or args.unlink or args.restore or args.backup or args.send)):
         # A linked computer whose config.json is gone (a VM
         # rebuilt from a backup of .secrets only) used to start as a brand-new
         # hub, listening on the network: the opposite of what it was. Stop
@@ -11728,6 +11868,8 @@ def main():
         return cmd_restore(args)
     if args.backup:
         return cmd_backup(args)
+    if args.send:
+        sys.exit(cmd_send(args.send))
     if args.link or args.share or args.unlink:
         return cmd_link(args, fresh)
     link = load_link()

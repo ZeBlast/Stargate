@@ -391,6 +391,58 @@ def _pythonw():
     return exe
 
 
+# ---------------------------------------------------------------- "Send to > Stargate" in File Explorer
+# One small script in the user's SendTo folder; File Explorer lists it under
+# right-click > Send to. It runs `stargate.py --send` with the chosen files and
+# folders, which sends them to the hub (from a linked computer) or into the
+# hub's upload folder (on the hub itself). Delete the file and the entry goes.
+
+def sendto_path():
+    if os.name != "nt":
+        return None
+    return os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "SendTo", "Stargate.cmd")
+
+
+def sendto_available():
+    return sendto_path() is not None
+
+
+def sendto_on():
+    p = sendto_path()
+    return bool(p and os.path.exists(p))
+
+
+def _python_console():
+    """python.exe next to pythonw.exe, so the Send to window shows what happened."""
+    exe = sys.executable
+    if os.name == "nt" and os.path.basename(exe).lower() == "pythonw.exe":
+        c = os.path.join(os.path.dirname(exe), "python.exe")
+        if os.path.exists(c):
+            return c
+    return exe
+
+
+def sendto_script(python, app_dir):
+    return ("@echo off\r\n"
+            "rem Made by Stargate (This computer > Send to Stargate). Delete this file to remove the menu entry.\r\n"
+            f'cd /d "{app_dir}"\r\n'
+            f'"{python}" "{os.path.join(app_dir, "stargate.py")}" --send %*\r\n'
+            "if errorlevel 1 (pause) else (timeout /t 4 >nul)\r\n")
+
+
+def set_sendto(on):
+    p = sendto_path()
+    if p is None:
+        raise ValueError("Send to is a File Explorer menu, so it's only on Windows. Use: python stargate.py --send FILE")
+    if not on:
+        if os.path.exists(p):
+            os.remove(p)
+        return
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="utf-8", newline="") as f:
+        f.write(sendto_script(_python_console(), APP_DIR))
+
+
 def autostart_path(name="Stargate"):
     if os.name == "nt":
         return os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs",

@@ -9234,6 +9234,7 @@ async function renderComputer() {
         ${sw("keep_awake", s.keep_awake, "Keep awake during work", keepAwakeLine(s), !(s.keep_awake_now && s.keep_awake_now.supported) && !s.keep_awake)}
         ${sw("pc_view", s.pc_view, "This PC", "Browse every folder on this PC, in this browser only.")}
         ${sw("autostart", s.autostart, "Start when I sign in", "Runs in the background from sign-in.")}
+        ${s.sendto_ok ? sw("sendto", s.sendto, "Send to Stargate", "Right-click files in File Explorer › Send to › Stargate puts them in your upload folder here, through the virus check.") : ""}
         ${sw("clipboard_sync", s.clipboard_sync, "Portals with this computer's clipboard", s.clipboard_ok ? "Text you copy here appears on your other devices, and back." : "This PC has no clipboard Stargate can use.", !s.clipboard_ok && !s.clipboard_sync)}
       </section>
 

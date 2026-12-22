@@ -191,6 +191,7 @@ def hub_status(sg, h):
         "online": not sg.offline(), "port": cfg["_port"], "urls": sg.base_urls(),
         "local_url": f"https://localhost:{cfg['_port']}",
         "autostart": stargate_local.autostart_on(),
+        "sendto": stargate_local.sendto_on(), "sendto_ok": stargate_local.sendto_available(),
         "clipboard_sync": bool(cfg.get("clipboard_sync")), "clipboard_ok": stargate_local.clipboard_available(),
         "network_drive": bool(cfg.get("network_drive")), "drive_running": sg.DRIVE is not None,
         "drive_port": cfg.get("_drive_port"),
@@ -354,6 +355,8 @@ def hub_route(h, path, method):
                     sg.stop_smart()
             if "autostart" in data:
                 stargate_local.set_autostart(bool(data["autostart"]))
+            if "sendto" in data:
+                stargate_local.set_sendto(bool(data["sendto"]))
             if "clipboard_sync" in data:
                 cfg["clipboard_sync"] = bool(data["clipboard_sync"])
                 sg.save_cfg()
@@ -666,6 +669,7 @@ class MemberService:
                 "sharing": bool(a), "version_warning": getattr(a, "version_warning", None) if a else None,
                 "shares": share_rows(sg, cfg, "member"), "away_mode": bool(cfg.get("away_mode")), "away": away,
                 "autostart": stargate_local.autostart_on(), "clipboard_sync": bool(cfg.get("clipboard_sync")),
+                "sendto": stargate_local.sendto_on(), "sendto_ok": stargate_local.sendto_available(),
                 "clipboard_ok": stargate_local.clipboard_available(), "places": stargate_local.pc_places(),
                 "handover": self.handover, "trust_auto": bool(sg.trust_ca_command(link.get("ca_file") or sg.CA_CERT))}
 
@@ -722,6 +726,11 @@ class MemberService:
         if path == "/api/m/settings":
             if "autostart" in data:
                 stargate_local.set_autostart(bool(data["autostart"]))
+            if "sendto" in data:
+                try:
+                    stargate_local.set_sendto(bool(data["sendto"]))
+                except ValueError as e:
+                    return 400, {"error": str(e)}
             if "clipboard_sync" in data:
                 cfg["clipboard_sync"] = bool(data["clipboard_sync"])
                 sg.save_cfg()
