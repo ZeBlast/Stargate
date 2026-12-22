@@ -6334,7 +6334,7 @@ async function renderDevices() {
           <p>${mc.required ? "Every device needs its own certificate from this hub to connect. A stolen sign-in is useless without it." : "Devices connect with their sign-in only."}${mc.transition_until ? ` Devices paired earlier can connect without one until ${fmtDate(mc.transition_until)}.` : ""}</p>
           <div class="btn-row"><button class="btn small${mc.required ? " ghost" : " primary"}" id="certsToggle">${mc.required ? "Turn off" : "Turn on"}</button>
           <a class="btn small ghost" href="#/certificate">This device's certificate</a></div></section>
-        <section class="panel"><h2>${ICONS.link}${esc(N("guests"))}</h2><div id="guestList"><p class="hint">Loading…</p></div></section>
+        <section class="panel"><h2>${ICONS.link}${esc(N("guests"))}</h2>${isView() ? "" : `<div class="btn-row"><button class="btn small" data-drop-new>${ICONS.upload}Ask a visitor for files…</button></div>`}<div id="guestList"><p class="hint">Loading…</p></div></section>
       </aside>
     </div>`;
   paintGuests();
@@ -7907,12 +7907,62 @@ function guestDialog(target, once) {
     } catch (err) { if (err.message) toast(err.message, { type: "error" }); }
   });
 }
+// Drop links: a visitor sends files to the hub. They wait, unopened, until
+// Accept; then each goes through the Airlock's virus check into Drops.
+const DROP_SIZES = [["100m", "100 MB"], ["1g", "1 GB"], ["5g", "5 GB"]];
+function dropRow(g) {
+  const d = g.drop, until = new Date(g.exp * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  const state = g.ended ? "Ended" : d.done ? "Visitor is done" : g.claimed ? "Opened" : "Not opened yet";
+  return `<div class="row"><span class="nm">${ICONS.upload} ${esc(g.label)} <span class="badge secondary">Drop</span> <span class="badge">${esc(state)}</span>
+    <br><small class="meta">Into ${esc([g.share, ...d.folder.split("/")].join(" › "))} · ${fmtSize(d.got)} of ${fmtSize(d.max)} sent${g.ended ? "" : ` · until ${until}`}${d.auto ? " · accepted by itself" : ""}</small>
+    <br><small class="meta">${d.held ? `<b>${d.held} file${d.held === 1 ? "" : "s"} (${fmtSize(d.held_bytes)}) waiting for you.</b> ` : ""}${d.accepted ? `${d.accepted} accepted. ` : ""}${d.declined ? `${d.declined} declined. ` : ""}Made by ${esc(g.by || "a device")} ${ago(g.created)}</small></span>
+    ${d.held ? `<button class="btn small primary" data-drop-op="accept" data-drop-id="${esc(g.id)}">Accept</button><button class="btn small ghost" data-drop-op="decline" data-drop-id="${esc(g.id)}">Decline</button>` : ""}
+    ${g.ended ? "" : `<button class="btn ghost" data-guest-stop="${esc(g.id)}">Stop</button>`}</div>`;
+}
+function dropDialog() {
+  const body = openSheet("Ask a visitor for files", `<form class="off-form" id="dropForm">
+    <p class="hint">The visitor gets a link (or QR code) that lets them <b>send</b> files to this hub, from their phone or laptop on your home network. They can't see anything on your hub, not even what's in the folder. Only the first device to open the link can use it.</p>
+    <p class="hint">What they send waits, unopened, until you press <b>Accept</b> under Devices. Then each file goes through the virus check, into a new folder under Drops in your upload folder.</p>
+    <fieldset class="field"><span>Works for</span><div class="seg">${GUEST_FOR.map(([v, l], i) => `<label class="chk"><input type="radio" name="for" value="${v}"${i === 0 ? " checked" : ""}>${l}</label>`).join("")}</div></fieldset>
+    <fieldset class="field"><span>They may send up to</span><div class="seg">${DROP_SIZES.map(([v, l], i) => `<label class="chk"><input type="radio" name="size" value="${v}"${i === 1 ? " checked" : ""}>${l}</label>`).join("")}</div></fieldset>
+    <label class="chk"><input type="checkbox" name="auto"> Accept what they send by itself (it's still virus-checked)</label>
+    <label class="field"><span>Name it (optional)</span><input name="label" maxlength="60" placeholder="Files for you"></label>
+    <div class="row-actions"><span class="grow"></span><button type="button" class="btn" data-g-x>Cancel</button><button class="btn primary">Make link</button></div></form>`);
+  body.querySelector("[data-g-x]").addEventListener("click", closeSheet);
+  body.querySelector("#dropForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      const r = await postJSON("/api/guests/new", { drop: true, for: f.for.value, size: f.size.value, auto: f.auto.checked, label: f.label.value.trim() });
+      const until = new Date(r.exp * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+      body.innerHTML = `<div class="pair guest-made"><h2>Scan with the visitor's phone</h2>${r.svg ? `<div class="qr">${r.svg}</div>` : ""}
+        <p class="hint">They can send up to <b>${fmtSize(r.max)}</b> until <b>${esc(until)}</b>, or until they press Done. Or send this link (only over a private message: whoever opens it first gets it):</p>
+        <span class="copyrow"><input readonly id="guestUrl" value="${esc(r.url)}"><button class="btn" data-copy-guest>Copy</button></span>
+        <p class="hint">${r.auto ? "What they send goes through the virus check by itself" : "What they send waits for you under Devices"}, then into ${esc(r.folder)}. The other device must be on the same Wi-Fi as this PC (not a guest network).</p>
+        <p><a class="btn ghost" href="#/devices">Guest links</a></p></div>`;
+      body.querySelector("[data-copy-guest]").addEventListener("click", () => copyText(body.querySelector("#guestUrl").value, body.querySelector("#guestUrl")));
+      paintGuests();
+    } catch (err) { if (err.message) toast(err.message, { type: "error" }); }
+  });
+}
+document.addEventListener("click", async (e) => {
+  if (e.target.closest("[data-drop-new]")) return dropDialog();
+  const b = e.target.closest("[data-drop-op]");
+  if (!b) return;
+  const accept = b.dataset.dropOp === "accept";
+  if (!accept && !await confirmDialog("Decline these files?", "They're deleted from this PC without being opened. The visitor isn't told.", "Decline", true)) return;
+  try {
+    const r = await postJSON("/api/guests/drop", { id: b.dataset.dropId, op: b.dataset.dropOp });
+    toast(accept ? `${r.files} file${r.files === 1 ? "" : "s"} accepted` : "Declined", { type: "success", desc: accept ? "They're being virus-checked in the Airlock, then go into Drops." : "" });
+    paintGuests();
+  } catch (err) { if (err.message) toast(err.message, { type: "error" }); }
+});
 async function paintGuests() {
   const box = $("#guestList");
   if (!box) return;
   let r;
   try { r = await api("/api/guests"); } catch (err) { box.innerHTML = `<p class="hint">${esc(err.message)}</p>`; return; }
-  box.innerHTML = r.guests.length ? `<div class="rows">${r.guests.map((g) => `<div class="row"><span class="nm">${ICONS.guest} ${esc(g.label)} <span class="badge secondary">${g.kind === "album" ? "Album" : g.kind === "file" ? "File" : "Folder"}</span>${g.once ? ` <span class="badge">${g.claimed ? "One-time · opened" : "One-time"}</span>` : ""}
+  box.innerHTML = r.guests.length ? `<div class="rows">${r.guests.map((g) => g.drop ? dropRow(g) : `<div class="row"><span class="nm">${ICONS.guest} ${esc(g.label)} <span class="badge secondary">${g.kind === "album" ? "Album" : g.kind === "file" ? "File" : "Folder"}</span>${g.once ? ` <span class="badge">${g.claimed ? "One-time · opened" : "One-time"}</span>` : ""}
       <br><small class="meta">${g.kind === "album" ? "Album " + esc(g.name) : esc([g.share, ...(g.path ? g.path.split("/") : [])].join(" › "))} · until ${new Date(g.exp * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}${g.zip ? " · may download a ZIP" : ""}</small>
       <br><small class="meta">Made by ${esc(g.by || "a device")} ${ago(g.created)} · opened ${g.opens} time${g.opens === 1 ? "" : "s"}${g.last ? `, last ${ago(g.last)}` : ""}</small></span>
       <button class="btn ghost" data-guest-stop="${esc(g.id)}">Stop</button></div>`).join("")}</div>`
@@ -8179,6 +8229,7 @@ const ACT_WORDS = {
   "device.renamed": "renamed a device", "settings.clipboard": "changed shared-clipboard access", deleted: "deleted", "trash.restored": "restored from the Trash",
   "trash.deleted": "deleted permanently", "trash.emptied": "emptied the Trash", "album.created": "made an album", "album.deleted": "deleted an album",
   "guest.created": "made a guest link", "guest.opened": "opened a guest link", "guest.saved": "saved a file", "guest.zip": "downloaded a ZIP", "guest.revoked": "stopped a guest link",
+  "guest.dropped": "sent a file through a drop link", "guest.drop_done": "finished sending", "guest.drop_accepted": "accepted a visitor's files", "guest.drop_declined": "declined a visitor's files",
   "log.cleared": "cleared the activity log", "landing.released": "released a held file", "landing.deleted": "deleted a held file",
   "handover.approved": "approved a hub switch", "handover.declined": "declined a hub switch", "cloud.enable": "turned Google Drive on or off",
   "proton.enable": "turned Proton Drive sharing on or off", "proton.signin": "signed in to Proton", "proton.signout": "signed out of Proton", "proton.share": "asked for a Proton link", "proton.shared": "made a Proton link", "proton.removed": "removed a Proton link", "proton.expired": "moved an ended Proton link's copy to Proton's trash",

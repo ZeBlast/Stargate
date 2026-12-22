@@ -2635,6 +2635,7 @@ STEPUP_PATHS = {
     "/api/pair/new", "/api/devices/revoke", "/api/devices/rename", "/api/devices/role", "/api/devices/clip",
     "/api/access",  # folder access per device
     "/api/activity", "/api/activity/clear", "/api/trash/purge", "/api/trash/empty", "/api/guests/new",
+    "/api/guests/drop",  # accepting files a visitor sent
     "/api/offload/ack", "/api/links/new", "/api/links/remove",
     "/api/remote/new", "/api/remote/approve", "/api/remote/remove",
     "/api/drive/password", "/api/landing/release", "/api/handover/approve", "/api/offload/originals",
@@ -2943,7 +2944,13 @@ def guests_all():
 
 def guests_live():
     now = time.time()
-    return {g: v for g, v in guests_all().items() if v.get("exp", 0) > now}
+    return {g: v for g, v in guests_all().items() if guest_keep(v, now)}
+
+
+def guest_keep(v, now):
+    """A link is kept until it expires; a drop link also while files a
+    visitor sent still wait for the owner to accept or decline them."""
+    return v.get("exp", 0) > now or bool(drop_held(v))
 
 
 def guest_update(gid, rec=None, drop=False, **fields):
@@ -2952,7 +2959,11 @@ def guest_update(gid, rec=None, drop=False, **fields):
     with STATE.lock:
         STATE.reload(force=True)
         now = time.time()
-        g = {k: v for k, v in (STATE.data.get("guests") or {}).items() if v.get("exp", 0) > now}
+        old = STATE.data.get("guests") or {}
+        g = {k: v for k, v in old.items() if guest_keep(v, now)}
+        for k in set(old) - set(g):
+            if "drop" in old[k]:
+                shutil.rmtree(drop_hold_dir(k), ignore_errors=True)
         if rec is not None:
             g[gid] = rec
         elif drop:
@@ -2966,6 +2977,13 @@ def guest_update(gid, rec=None, drop=False, **fields):
 
 def revoke_guest(gid, by=None):
     v = guests_all().get(gid)
+    if v and drop_held(v):
+        # Stopping a drop link ends it for the visitor; what they already
+        # sent still waits for Accept or Decline.
+        guest_update(gid, exp=min(v.get("exp", 0), time.time()), stopped=int(time.time()))
+        LIVE.close_owner(("guest", gid))
+        log_event(by, "guest.revoked", v.get("label", ""), id=gid)
+        return True
     if guest_update(gid, drop=True) and v:
         LIVE.close_owner(("guest", gid))
         log_event(by, "guest.revoked", v.get("label", ""), id=gid)
@@ -3001,6 +3019,8 @@ def guest_ok(gid):
 def guest_allows(v, share, rel):
     """Is (share, rel) inside what this guest link opens?"""
     sc = v.get("scope") or {}
+    if "drop" in v or sc.get("drop"):
+        return False  # a drop link opens nothing on the hub: it only takes files in
     if any(p in ("", ".", "..") or p.startswith(".") for p in rel.split("/")) and rel:
         return False
     if "album" in sc:
@@ -3014,6 +3034,10 @@ def guest_allows(v, share, rel):
 
 def guest_target(v):
     sc = v.get("scope") or {}
+    if "drop" in v:
+        d = v["drop"]
+        return {"kind": "drop", "name": v.get("label") or "Files for you", "share": CFG.get("upload_share", ""),
+                "path": d.get("folder", "")}
     if "album" in sc:
         a = COLL.album(sc["album"])
         return {"kind": "album", "name": (a or {}).get("name") or "Deleted album"}
@@ -3022,6 +3046,84 @@ def guest_target(v):
     if sc.get("file"):
         return {"kind": "file", "name": folder, "share": ls[1] if ls else sc.get("share"), "path": sc.get("path", "")}
     return {"kind": "folder", "name": folder, "share": ls[1] if ls else sc.get("share"), "path": sc.get("path", "")}
+
+
+# ---------------------------------------------------------------- drop links
+# A drop link is the other way round: a visitor on the home network sends
+# files TO the hub, without pairing or a PIN. One browser only (the first to
+# open it), up to a size the owner chose, until it expires or the visitor
+# presses Done. What they send waits, unopened, in the landing folder
+# (_drops) until the owner accepts it (or the link was made to accept by
+# itself); then each file goes through the landing zone's virus check like
+# any other arrival, into <upload folder>/Drops/<name and date>.
+DROP_SIZES = {"100m": 100 * 1024 ** 2, "1g": 1024 ** 3, "5g": 5 * 1024 ** 3}
+DROP_MAX_FILES = 500
+
+
+def drop_hold_dir(gid):
+    if not re.fullmatch(r"[0-9a-f]{10}", gid or ""):
+        raise PathError("Unknown link")
+    return os.path.join(os.path.abspath(os.path.expanduser(CFG["landing_dir"])), "_drops", gid)
+
+
+def drop_held(v):
+    return [f for f in ((v.get("drop") or {}).get("files") or []) if f.get("state") == "held"]
+
+
+def drop_public(v):
+    d = v.get("drop") or {}
+    held = drop_held(v)
+    return {"folder": d.get("folder", ""), "max": d.get("max", 0), "got": d.get("got", 0), "auto": bool(d.get("auto")),
+            "done": bool(d.get("done")), "files": len(d.get("files") or []), "held": len(held),
+            "held_bytes": sum(f["size"] for f in held),
+            "accepted": sum(1 for f in d.get("files") or [] if f.get("state") == "accepted"),
+            "declined": sum(1 for f in d.get("files") or [] if f.get("state") == "declined")}
+
+
+def drop_release(gid, accept, by):
+    """Accept (into the landing zone, then the drop folder) or decline
+    (delete) every file of a drop link that is still waiting. Returns how many."""
+    with STATE.lock:
+        STATE.reload(force=True)
+        v = (STATE.data.get("guests") or {}).get(gid)
+        if not v or "drop" not in v:
+            raise FileNotFoundError
+        held = drop_held(v)
+        for f in held:
+            f["state"] = "accepting" if accept else "declined"
+        STATE.save()
+        folder, label = v["drop"]["folder"], v.get("label", "")
+    hold = drop_hold_dir(gid)
+    done = 0
+    for f in held:
+        src = os.path.join(hold, f["id"])
+        state = "declined"
+        try:
+            if accept:
+                item_id, slot = LANDING.new_slot(f["name"])
+                os.replace(src, slot)
+                LANDING.submit(item_id, f["name"], {"share": CFG["upload_share"], "path": folder},
+                               from_dev="guest:" + gid, sha256=f["sha"], kind="drop")
+                state = "accepted"
+            else:
+                os.remove(src)
+            done += 1
+        except OSError as e:
+            state = "error"
+            print(f"  ! Drop link {gid}: {e}")
+        f["state"] = state
+    with STATE.lock:
+        STATE.reload(force=True)
+        v = (STATE.data.get("guests") or {}).get(gid)
+        if v and "drop" in v:
+            by_id = {f["id"]: f["state"] for f in held}
+            for f in v["drop"]["files"]:
+                if f["id"] in by_id:
+                    f["state"] = by_id[f["id"]]
+            STATE.save()
+    log_event(by, "guest.drop_accepted" if accept else "guest.drop_declined", label, id=gid, files=done)
+    guest_update(gid)  # an ended link with nothing left waiting is cleared away
+    return done
 
 
 def zip_plan(items):
@@ -4237,6 +4339,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.api_guests()
             if path == "/api/guests/new" and method == "POST":
                 return self.api_guest_new()
+            if path == "/api/guests/drop" and method == "POST":
+                return self.api_guest_drop()
             if path == "/api/guests/revoke" and method == "POST":
                 gid = str(self.read_json().get("id", ""))
                 return self.send_json({"ok": revoke_guest(gid, self.dev_id)})
@@ -6343,7 +6447,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # landing zone ------------------------------------------------------
     def api_landing(self):
-        devs = STATE.devices()
+        devs = dict(STATE.devices())
+        for gid, g in guests_all().items():  # files a visitor sent through a drop link
+            if "drop" in g:
+                devs["guest:" + gid] = {"name": f"Visitor ({g.get('label') or 'drop link'})"}
         def where(d):
             if d["share"].startswith("@inbox:"):
                 dev = devs.get(d["share"][7:])
@@ -7317,9 +7424,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         out = [{"id": g, "label": v.get("label", ""), "exp": int(v["exp"]), "zip": bool(v.get("zip")),
                 "once": bool(v.get("once")), "claimed": v.get("claimed"),
                 "created": v.get("created"), "by": names.get(v.get("by"), ""), "opens": v.get("opens", 0),
-                "last": v.get("last"), **guest_target(v)} for g, v in guests_live().items()]
+                "last": v.get("last"), "ended": v.get("exp", 0) <= time.time(), **guest_target(v),
+                **({"drop": drop_public(v)} if "drop" in v else {})} for g, v in guests_live().items()]
         out.sort(key=lambda g: g["exp"])
-        return self.send_json({"guests": out, "choices": GUEST_CHOICES})
+        return self.send_json({"guests": out, "choices": GUEST_CHOICES,
+                               "drop_sizes": {k: n for k, n in DROP_SIZES.items()}})
+
+    def api_guest_drop(self):
+        """Owner: accept or decline what a visitor sent through a drop link."""
+        data = self.read_json()
+        gid, op = str(data.get("id", "")), str(data.get("op", ""))
+        if op not in ("accept", "decline"):
+            raise PathError("Choose Accept or Decline")
+        if LANDING is None:
+            raise PathError("The landing zone isn't running")
+        n = drop_release(gid, op == "accept", self.dev_id)
+        return self.send_json({"ok": True, "files": n})
 
     def api_guest_new(self):
         """Owner: a guest link for one folder or one album (PIN)."""
@@ -7327,6 +7447,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if len(guests_live()) >= MAX_GUESTS:
             raise PathError(f"There are already {MAX_GUESTS} guest links. Stop some under Devices first.")
         exp = guest_expiry(str(data.get("for") or ""))
+        if data.get("drop"):
+            return self.guest_new_drop(data, exp)
         once = bool(data.get("once"))
         is_file = False
         if data.get("album") and once:
@@ -7371,16 +7493,105 @@ class Handler(http.server.BaseHTTPRequestHandler):
         guest_update(gid, rec)
         log_event(self.dev_id, "guest.created", label, id=gid, until=int(exp), zip=rec["zip"], once=once,
                   **({"album": True} if "album" in scope else {}))
+        # The same link on the hub's other addresses too, in case the
+        # other device can't reach the first
+        url, alts = self.guest_link_urls(gid, tok)
+        return self.send_json({"id": gid, "url": url, "alts": alts, "svg": qr_svg(url), "exp": int(exp), "label": label,
+                               "once": once, "kind": "file" if is_file else "folder" if "share" in scope else "album"})
+
+    def guest_link_urls(self, gid, tok):
         scheme = "https" if CFG.get("https") else "http"
         host = self.headers.get("Host") or ""
         if host.startswith(("127.", "localhost", "[::1]")):
             host = base_urls()[0].split("://", 1)[1]
         url = f"{scheme}://{host}/g/#t={gid}.{tok}"
-        # The same link on the hub's other addresses, in case the
-        # other device can't reach the one above
-        alts = [f"{b}/g/#t={gid}.{tok}" for b in base_urls() if b.split("://", 1)[1] != host]
+        return url, [f"{b}/g/#t={gid}.{tok}" for b in base_urls() if b.split("://", 1)[1] != host]
+
+    def guest_new_drop(self, data, exp):
+        """Owner: a drop link, so a visitor can send files to the hub (PIN)."""
+        up = CFG.get("upload_share")
+        if not up or up not in (CFG.get("_shares") or {}) or up in (CFG.get("_readonly") or ()):
+            raise PathError("Drop links need the hub's upload folder, and it isn't available")
+        size = DROP_SIZES.get(str(data.get("size") or "1g"))
+        if not size:
+            raise PathError("Choose how much they may send")
+        label = re.sub(r"\s+", " ", str(data.get("label") or "")).strip()[:60] or "Files for you"
+        folder = "Drops/" + safe_filename(f"{label} {time.strftime('%Y-%m-%d')}")
+        gid, tok = secrets.token_hex(5), secrets.token_urlsafe(24)
+        rec = {"hash": sha(tok), "scope": {"drop": True}, "exp": exp, "zip": False, "label": label, "by": self.dev_id,
+               "created": int(time.time()), "opens": 0,
+               "drop": {"folder": folder, "max": size, "got": 0, "auto": bool(data.get("auto")), "files": []}}
+        guest_update(gid, rec)
+        log_event(self.dev_id, "guest.created", label, id=gid, until=int(exp), drop=True, max=size, auto=rec["drop"]["auto"])
+        url, alts = self.guest_link_urls(gid, tok)
         return self.send_json({"id": gid, "url": url, "alts": alts, "svg": qr_svg(url), "exp": int(exp), "label": label,
-                               "once": once, "kind": "file" if is_file else "folder" if "share" in scope else "album"})
+                               "kind": "drop", "folder": folder, "max": size, "auto": rec["drop"]["auto"]})
+
+    def guest_drop_upload(self, gid, v):
+        """A visitor sends one file (the body is the file). It's held until the
+        owner accepts it, then virus-checked in the landing zone."""
+        d = v["drop"]
+        n = int(self.headers.get("Content-Length") or 0)
+        name = safe_filename(urllib.parse.unquote(self.headers.get("X-Name") or ""))
+        problem = None
+        if d.get("done"):
+            problem = (410, "You already pressed Done on this link. Ask for a new one to send more.")
+        elif n <= 0:
+            problem = (400, "That file is empty")
+        elif len(d.get("files") or []) >= DROP_MAX_FILES:
+            problem = (413, f"This link takes up to {DROP_MAX_FILES} files")
+        elif d.get("got", 0) + n > d["max"]:
+            problem = (413, f"That's more than this link takes: {storage.fmt(max(0, d['max'] - d.get('got', 0)))} left")
+        if problem:
+            self.drain()
+            self.close_connection = True
+            return self.error_json(*problem)
+        try:
+            space_check(CFG["upload_share"], d["folder"], n)
+        except NoSpace:
+            self.drain()
+            self.close_connection = True
+            return self.error_json(507, "The hub hasn't room for that right now")
+        hold = drop_hold_dir(gid)
+        os.makedirs(hold, exist_ok=True)
+        fid = secrets.token_hex(6)
+        dst = os.path.join(hold, fid)
+        h, left = hashlib.sha256(), n
+        try:
+            with open(dst, "wb") as f:
+                while left > 0:
+                    chunk = self.rfile.read(min(CHUNK, left))
+                    if not chunk:
+                        raise ConnectionResetError
+                    f.write(chunk)
+                    h.update(chunk)
+                    left -= len(chunk)
+                    if not guest_ok(gid):
+                        raise ConnectionResetError
+        except BaseException:
+            self.close_connection = True
+            try:
+                os.remove(dst)
+            except OSError:
+                pass
+            raise
+        entry = {"id": fid, "name": name, "size": n, "sha": h.hexdigest(), "at": int(time.time()), "state": "held"}
+        with STATE.lock:
+            STATE.reload(force=True)
+            cur = (STATE.data.get("guests") or {}).get(gid)
+            cd = (cur or {}).get("drop")
+            if not cd or cd.get("done") or cd.get("got", 0) + n > cd["max"] or len(cd["files"]) >= DROP_MAX_FILES:
+                os.remove(dst)
+                return self.error_json(413, "That's more than this link takes")
+            cd["files"].append(entry)
+            cd["got"] = cd.get("got", 0) + n
+            auto = bool(cd.get("auto"))
+            left_b, count = cd["max"] - cd["got"], len(cd["files"])
+            STATE.save()
+        log_event("guest:" + gid, "guest.dropped", v.get("label", ""), bytes=n)
+        if auto and LANDING is not None:
+            drop_release(gid, True, "guest:" + gid)
+        return self.send_json({"ok": True, "name": name, "size": n, "left": left_b, "files": count})
 
     def guest(self):
         """(id, record) of the guest link behind this request, or (None, None)."""
@@ -7397,8 +7608,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def guest_info(self, gid, v):
         t = guest_target(v)
-        return {"name": v.get("label") or t["name"], "kind": t["kind"], "exp": int(v["exp"]), "zip": bool(v.get("zip")),
-                "once": bool(v.get("once")), "from": CFG["name"]}
+        out = {"name": v.get("label") or t["name"], "kind": t["kind"], "exp": int(v["exp"]), "zip": bool(v.get("zip")),
+               "once": bool(v.get("once")), "from": CFG["name"]}
+        if "drop" in v:  # the visitor sees only what they sent themselves, never the folder
+            d = v["drop"]
+            out["drop"] = {"max": d["max"], "left": max(0, d["max"] - d.get("got", 0)), "done": bool(d.get("done")),
+                           "max_files": DROP_MAX_FILES,
+                           "sent": [{"name": f["name"], "size": f["size"]} for f in d.get("files") or []]}
+        return out
 
     def guest_route(self, path, method, q):
         """Everything a guest can reach. A guest is never a device: the
@@ -7418,7 +7635,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.error_json(404, "This link doesn't work. Ask for a new one.")
             if v.get("exp", 0) <= time.time():
                 return self.error_json(410, "This link has expired. Ask for a new one.")
-            if v.get("once"):
+            if v.get("once") or "drop" in v:
                 # Only the first browser to open it gets in; the same
                 # browser opening it again (a reload) is let back in.
                 mine, _ = self.guest()
@@ -7442,6 +7659,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         sc = v.get("scope") or {}
         if path == "/g/api/info" and method == "GET":
             return self.send_json(self.guest_info(gid, v))
+        if "drop" in v:
+            if path == "/g/api/drop" and method == "POST":
+                return self.guest_drop_upload(gid, v)
+            if path == "/g/api/drop/done" and method == "POST":
+                self.drain()
+                with STATE.lock:
+                    STATE.reload(force=True)
+                    cur = (STATE.data.get("guests") or {}).get(gid)
+                    if cur and "drop" in cur:
+                        cur["drop"]["done"] = int(time.time())
+                        STATE.save()
+                log_event("guest:" + gid, "guest.drop_done", v.get("label", ""), files=len(v["drop"].get("files") or []))
+                return self.send_json(self.guest_info(gid, guests_all().get(gid) or v))
+            self.drain()
+            return self.error_json(404, "Not found")
         if path == "/g/api/live" and method == "GET":
             # A folder link's page updates as files arrive (not albums or single files)
             if "album" in sc or sc.get("file"):

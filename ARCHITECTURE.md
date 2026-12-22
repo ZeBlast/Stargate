@@ -88,6 +88,15 @@ How cleaning works, for Share and Purge:
 - Guests must be on the home network like everyone else (`lan_only`), and making, opening and stopping a link goes in the activity log.
 - **One-time links.** `once: true` on `/api/guests/new` makes a link for one file or one folder (not albums). `POST /g/api/open` claims it atomically under the state lock (`guest_claim`): the first browser gets the cookie; any later open with the same secret gets 410 and a `guest.refused` log line, except the same browser presenting its own cookie (a reload). A file link's scope is that one path (`scope.file`); it ends (`guest_spent`, logged `guest.spent`) when a `?dl` GET of it returns having sent through to the end of the file (no `Range`, or an open-ended one), so a dropped download can be retried and a player's partial reads don't use it up. A folder link forces the ZIP on, refuses single-file `?dl` saves (403), and ends when its ZIP finishes streaming. The expiry still applies to both.
 
+### Drop links (visitors send files to the hub)
+
+`/api/guests/new` with `drop: true` (PIN, full devices only) makes a guest record whose scope is `{"drop": true}` and which carries a `drop` object: the destination folder (`Drops/<label> <date>` inside the hub's `upload_share`), the size allowance (100 MB, 1 GB or 5 GB), `auto`, and the list of files sent.
+- Opening it works like a one-time link: the first browser claims it (`guest_claim`); any other gets 410.
+- `guest_allows` refuses every path for a drop record, so `/g/api/list`, `/g/f/…`, ZIPs and live updates answer 404: the visitor sees only the names and sizes of what they sent (`/g/api/info`).
+- `POST /g/api/drop` takes one file as the request body (name in `X-Name`, URL-encoded, reduced to a plain file name with `safe_filename`). The size is checked against what's left *before* anything is read, and again under the state lock afterwards; the hub's free-space rules apply. The file is written under `<landing_dir>/_drops/<link id>/<random id>` with its SHA-256, and is never opened or listed there. `POST /g/api/drop/done` ends sending.
+- `POST /api/guests/drop` (PIN) accepts or declines everything waiting. Accepting moves each file into a landing-zone slot and submits it with the fingerprint it arrived with (`kind: "drop"`, `from: "guest:<id>"`), so it is virus-checked and checked against that fingerprint before `landing_deliver` places it. Declining deletes the files unopened. With `auto` the same happens as each file arrives.
+- A drop record is kept after it expires (or is stopped) while files still wait, so they can still be accepted; the visitor is out at once either way. Up to 500 files per link.
+
 ## Device certificates (mutual TLS)
 
 `stargate_mtls.py` makes the keys, certificates and TLS contexts; `stargate.py` decides per connection what to ask for.
