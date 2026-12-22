@@ -29,7 +29,17 @@ jobs:
           - os: ubuntu-latest
             python: "3.11"   # the oldest Python Stargate supports
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses SHA-256 object IDs, which actions/checkout can't
+      # fetch ("couldn't find remote ref"), so check out with git itself.
+      # The repository is public: no token is needed to read it.
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "${GITHUB_REF}"
+          git checkout -q FETCH_HEAD
+          git log -1 --format="Checked out %H"
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
