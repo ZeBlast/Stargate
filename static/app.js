@@ -2962,6 +2962,46 @@ $("#cleanShareToggle").addEventListener("change", (e) => {
   toast(e.target.checked ? "Shared photos will have location and camera details removed." : "Shared photos will keep all their details.");
 });
 
+// ---- notifications when work finishes (this browser only, off until turned on)
+// Only while this page is in the background, and in fixed words: never a
+// file, folder, device or wormhole name, because a notification can show on a
+// lock screen and some systems copy them to other devices.
+const NOTE_WORDS = {
+  transfer: ["Transfer finished", "A transfer on Stargate is done."],
+  transfer_failed: ["Transfer needs a look", "A transfer on Stargate finished with problems."],
+  uploads: ["Uploads finished", "Everything you sent from this device has arrived."],
+  uploads_failed: ["Some uploads didn't finish", "Open Stargate to see which, and try them again."],
+  arrival: ["Files arrived", "Another device sent files to Stargate."],
+  pipeline: ["Wormhole finished", "A wormhole on Stargate finished its run."],
+  pipeline_problem: ["Wormhole needs a look", "Open Stargate's wormholes to see what happened."],
+};
+function notifyOn() { return localGet("notify") === "1" && "Notification" in window && Notification.permission === "granted"; }
+function notifyWork(kind) {
+  if (!notifyOn() || !document.hidden || !NOTE_WORDS[kind]) return;
+  const [title, body] = NOTE_WORDS[kind], opts = { body, tag: "stargate-" + kind, icon: "/icon.svg" };
+  try {
+    const n = new Notification(title, opts);
+    n.onclick = () => { window.focus(); n.close(); };
+  } catch {  // Chrome on Android only shows them through the service worker
+    if (navigator.serviceWorker) navigator.serviceWorker.ready.then((r) => r.showNotification(title, opts)).catch(() => {});
+  }
+}
+const notifyBox = $("#notifyToggle");
+if (notifyBox) {
+  if (!("Notification" in window)) notifyBox.closest("label").hidden = true;
+  notifyBox.checked = notifyOn();
+  notifyBox.addEventListener("change", async (e) => {
+    if (!e.target.checked) { localSet("notify", "0"); return toast("No more notifications from this browser."); }
+    const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+    if (p !== "granted") {
+      e.target.checked = false;
+      return toast("The browser didn't allow notifications", { type: "info", desc: "Allow them for this site in the browser's settings, then turn this on again." });
+    }
+    localSet("notify", "1");
+    toast("You'll get a notification when work finishes while Stargate is in the background.", { desc: "They never name a file or folder." });
+  });
+}
+
 function postJSON(url, body) {
   return api(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
@@ -5199,12 +5239,14 @@ async function pollJobs() {
 function onArrivalFinished(a) {
   const n = a.files_done;
   if (!n && !a.files_failed) return;
+  notifyWork("arrival");
   const where = { share: a.share, path: a.path };
   toast(`${n.toLocaleString()} file${n === 1 ? "" : "s"} arrived from ${a.from_name}`, 6000, { type: a.files_failed ? "error" : "success",
     desc: `${fmtSize(a.bytes_done)} in ${a.to_label}${a.files_failed ? `. ${a.files_failed} didn't arrive: the phone tries those again.` : ""}`,
     action: n ? { label: "Open", fn: () => go(where.share, where.path) } : null });
 }
 function onJobFinished(j) {
+  if (!j.pipeline) notifyWork(j.errors.length ? "transfer_failed" : "transfer");  // a wormhole's copy says so itself
   const r = j.results || {};
   const parts = Object.entries(r).filter(([, n]) => n).map(([k, n]) => `${n} ${k === "placed" && j.kind === "move" ? "moved" : OUTCOME_WORDS[k] || k}`);
   const fr = Object.values(j.freed || {}).reduce((a, n) => a + n, 0);
@@ -5629,6 +5671,7 @@ function finish(it, status, msg, outcome) {
   else { it.file = null; xferSet(it, "held", status === "error" ? "held: " + (msg || "couldn't check") : status === "held" ? "held for review" : "still being checked"); }
   if (!xfer.running && !xfer.queue.length) {
     const c = countBy(xfer.batch);
+    notifyWork(c.failed || c.landing ? "uploads_failed" : "uploads");
     if (it.dest.share === state.share && (it.dest.path || "") === state.path) render();
     if (c.landing) toast(`${c.landing} file${c.landing === 1 ? "" : "s"} waiting in the landing zone.`);
     else if (!c.failed && it.dest.to) toast("Sent. It's in that device's Inbox.");
@@ -8505,6 +8548,8 @@ function eventToasts(events) {
       const kinds = { started: ["Pipeline started", "info"], finished: ["Pipeline finished", "success"], review: ["Pipeline needs a look", "info"],
         paused: ["Pipeline paused itself", "error"], failed: ["Pipeline couldn't run", "error"], ejected: ["Drive ejected", "success"], eject_failed: ["Couldn't eject the drive", "error"] };
       const [title, type] = kinds[e.kind] || ["Pipeline", "info"];
+      if (e.kind === "finished") notifyWork("pipeline");
+      else if (e.kind === "paused" || e.kind === "failed" || e.kind === "review") notifyWork("pipeline_problem");
       toast(`${title}: ${e.name}`, { type, desc: e.text, action: { label: "Open", fn: () => { location.hash = "#/pipelines"; } } });
     }
   }

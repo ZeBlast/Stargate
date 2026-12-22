@@ -39,6 +39,15 @@ self.addEventListener("message", (e) => {
   e.ports[0].postMessage(s ? { files: s.files, title: s.title, text: s.text, url: s.url } : null);
 });
 
+// A "work finished" notification (app.js notifyWork) brings the app back.
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: "window" }).then((list) => {
+    const c = list.find((w) => new URL(w.url).origin === self.location.origin);
+    return c ? c.focus() : self.clients.openWindow("/");
+  }));
+});
+
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method === "POST" && new URL(req.url).pathname === "/share-in") {
