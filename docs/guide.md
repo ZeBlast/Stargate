@@ -234,6 +234,15 @@ Right-click any folder › **Pin to the sidebar**, and it sits at the top of the
 - Jobs survive a restart of the hub. A job that was cut off starts again and skips the files it had already finished.
 - Uploads from a browser start right away (the browser has to stay open to send them), but they resume where they left off if Wi-Fi drops or the phone sleeps.
 
+### Keep the hub awake during work (optional, off by default)
+
+A PC that goes to sleep by itself stops a "Tonight (1 AM)" job, a wormhole or an automatic backup halfway; it carries on when someone wakes the PC. To stop that, turn on **Keep awake during work** under *This computer › Privacy and features*.
+
+- While a transfer is running, waiting its turn or scheduled for later, a wormhole run is waiting for a computer or drive, or an automatic backup is being written, Stargate asks the PC not to sleep by itself. As soon as there's nothing left, the PC sleeps as usual.
+- The screen can still turn off. Closing a laptop's lid, or choosing Sleep yourself, still puts it to sleep. Stargate never wakes a PC that is already asleep and never changes your power plan.
+- How: on Windows, `SetThreadExecutionState`, repeated every 30 seconds while there's work; on a Mac, `caffeinate`; on Linux, `systemd-inhibit`. The Mac and Linux helpers end by themselves if Stargate stops.
+- The setting is `keep_awake` in `config.json` (`false` until you turn it on). Turning it on or off is in the activity log.
+
 ## Duplicates: same file or same name
 
 Before anything is copied, moved or uploaded, the hub checks the destination:

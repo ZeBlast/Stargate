@@ -196,6 +196,8 @@ def hub_status(sg, h):
         "drive_port": cfg.get("_drive_port"),
         "index_contents": bool(cfg.get("index_contents")),
         "keep_medium": cfg.get("keep_medium", True) is not False,
+        "keep_awake": bool(cfg.get("keep_awake")),
+        "keep_awake_now": sg.keep_awake().status() if hasattr(sg, "keep_awake") else None,
         "smart": sg.SMART.status() if getattr(sg, "SMART", None) else {"state": "off"},
         "client_certs": cfg.get("client_certs", True) is not False,
         "pc_view": cfg.get("pc_view", True) is not False,
@@ -333,6 +335,11 @@ def hub_route(h, path, method):
             if "pc_view" in data:
                 cfg["pc_view"] = bool(data["pc_view"])
                 sg.save_cfg()
+            if "keep_awake" in data:  # optional; off by default
+                cfg["keep_awake"] = bool(data["keep_awake"])
+                sg.save_cfg()
+                sg.keep_awake().set_enabled(cfg["keep_awake"])
+                sg.log_event(h.dev_id, "settings.keep_awake", "on" if cfg["keep_awake"] else "off")
             if "keep_medium" in data:  # off deletes the ones already made
                 cfg["keep_medium"] = bool(data["keep_medium"])
                 sg.save_cfg()

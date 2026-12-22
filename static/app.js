@@ -8183,7 +8183,7 @@ const ACT_WORDS = {
   "handover.approved": "approved a hub switch", "handover.declined": "declined a hub switch", "cloud.enable": "turned Google Drive on or off",
   "proton.enable": "turned Proton Drive sharing on or off", "proton.signin": "signed in to Proton", "proton.signout": "signed out of Proton", "proton.share": "asked for a Proton link", "proton.shared": "made a Proton link", "proton.removed": "removed a Proton link", "proton.expired": "moved an ended Proton link's copy to Proton's trash",
   "cloud.client": "saved the Google sign-in key", "cloud.signin": "started a Google sign-in", "cloud.signout": "signed out of Google", "cloud.folders": "chose Drive folders",
-  "settings.certificates": "changed device certificates", "settings.limit": "set a folder limit", "settings.originals": "changed what happens to originals",
+  "settings.certificates": "changed device certificates", "settings.keep_awake": "changed keep awake", "settings.limit": "set a folder limit", "settings.originals": "changed what happens to originals",
   "drive.password": "made a network-drive password", "link.code": "made a link code", "link.phone": "linked the phone's folders", "link.removed": "unlinked a computer",
   "offload.saved": "saved an offload rule", "offload.deleted": "deleted an offload rule", "offload.dry": "dry-ran an offload rule", "offload.approved": "approved an offload rule",
   "offload.started": "started an offload", "offload.finished": "finished an offload", "offload.paused": "paused an offload rule (too many failures)",
@@ -9114,6 +9114,7 @@ async function renderComputer() {
         ${sw("keep_medium", s.keep_medium, "Keep medium images", s.keep_medium ? "Photos open at once: screen-size copies are kept, encrypted (about 15% of the photos' size). Turning this off deletes them." : "Off. Photos are resized each time you open them.")}
         ${sw("smart", s.smart && s.smart.state !== "off", "Smart search", `<span id="smartTxt">${smartLine(s.smart)}</span>`)}
         ${sw("client_certs", s.client_certs, "Device certificates", "Anything without its own certificate is refused. Leave on.")}
+        ${sw("keep_awake", s.keep_awake, "Keep awake during work", keepAwakeLine(s), !(s.keep_awake_now && s.keep_awake_now.supported) && !s.keep_awake)}
         ${sw("pc_view", s.pc_view, "This PC", "Browse every folder on this PC, in this browser only.")}
         ${sw("autostart", s.autostart, "Start when I sign in", "Runs in the background from sign-in.")}
         ${sw("clipboard_sync", s.clipboard_sync, "Portals with this computer's clipboard", s.clipboard_ok ? "Text you copy here appears on your other devices, and back." : "This PC has no clipboard Stargate can use.", !s.clipboard_ok && !s.clipboard_sync)}
@@ -9146,6 +9147,14 @@ async function renderComputer() {
         ${s.update.previous ? `<div class="set-act"><span class="set-txt"><b>Roll back</b><small>Go back to Stargate ${esc(s.update.previous)}. Your settings and keys stay as they are.</small></span><button class="btn small" data-comp-rollback>${ICONS.undo}Roll back</button></div>` : ""}
       </section>
     </div></div>`;
+}
+// Keep awake (stargate_power): optional, off until the owner turns it on.
+function keepAwakeLine(s) {
+  const k = s.keep_awake_now || {};
+  if (!k.supported) return "This PC has no way for Stargate to stop it sleeping.";
+  if (!s.keep_awake) return "Off. This PC may go to sleep in the middle of a transfer, a wormhole or a backup, and they carry on when it wakes.";
+  return k.active ? "Keeping this PC awake now, until the work in progress finishes."
+    : "On. While transfers, wormholes or backups run or wait for tonight, this PC won't sleep by itself. The screen can still turn off.";
 }
 async function compPost(path, body, ok) {
   try {

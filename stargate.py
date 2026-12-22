@@ -79,6 +79,7 @@ import stargate_control
 import stargate_queue
 import stargate_health
 import stargate_autobackup
+import stargate_power
 import stargate_live
 import stargate_incoming
 from stargate_opening import OPENING, Tracked
@@ -255,6 +256,10 @@ def default_config():
         # "trash" (Recycle Bin, the default) or "delete".
         "offload_rules": [],
         "originals": {},
+        # Keep awake (see docs/guide.md): while transfers, wormholes or an automatic
+        # backup are running or waiting for tonight, ask the PC not to go to sleep by
+        # itself. Off until you turn it on under This computer.
+        "keep_awake": False,
     }
 
 
@@ -10341,7 +10346,8 @@ def autobackup_drive_root(vid):
 def autobackup_start(root, who="hub"):
     def go():
         try:
-            name = autobackup().run(DATA_DIR, root, VERSION)
+            with keep_awake().hold("backup"):
+                name = autobackup().run(DATA_DIR, root, VERSION)
             log_event(who, "backup.auto", name)
         except stargate_autobackup.stargate_backup.BackupError as e:
             log_event(who, "backup.auto_failed", "", error=str(e))
@@ -10965,6 +10971,27 @@ def pipe_fire(p, reason, only=None):
 
 PIPE_BUSY = set()  # pipelines with a start or a folder check in progress
 
+# Keeping the hub PC awake while there's work (stargate_power). Optional:
+# the "keep_awake" setting, off by default.
+KEEP_AWAKE = None
+
+
+def keep_awake():
+    global KEEP_AWAKE
+    if KEEP_AWAKE is None:
+        KEEP_AWAKE = stargate_power.KeepAwake(enabled=bool((CFG or {}).get("keep_awake")))
+    return KEEP_AWAKE
+
+
+def keep_awake_tick():
+    """From the wormhole loop (every 5 s): follows the setting (also when
+    config.json is edited by hand) and what the hub has to do."""
+    ka = keep_awake()
+    ka.set_enabled(bool(CFG.get("keep_awake")))
+    ka.want("transfers", bool(JOBS and JOBS.busy()))
+    ka.want("wormholes", bool(PIPE_PENDING or PIPE_BUSY))
+    ka.tick()
+
 
 def pipe_async(pid, fn, *args):
     """Run fn in the background, one at a time per pipeline, so a slow or
@@ -11085,6 +11112,10 @@ def pipeline_loop():
                 autobackup_tick(now)
             except Exception as e:  # noqa: BLE001 - never stops the wormholes
                 print(f"  ! automatic backup: {e}")
+            try:
+                keep_awake_tick()
+            except Exception as e:  # noqa: BLE001 - never stops the wormholes
+                print(f"  ! keep awake: {e}")
             for p in pipelines():
                 if not p.get("enabled", True) or p.get("paused"):
                     continue
