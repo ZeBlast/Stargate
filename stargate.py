@@ -4027,6 +4027,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.close_connection = True
                 return self.error_json(421, "Unknown host name")
             path, q = self.parsed()
+            if path == "/share-in" and method == "POST":
+                # The share sheet, when the page's service worker isn't running
+                # yet: nothing is read or kept; the page says to try again.
+                self.drain()
+                self.close_connection = True
+                self.send_response(303)
+                self.send_header("Location", "/#/share")
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return None
             if method in ("POST", "PUT") and not self.same_origin_write():
                 self.drain()
                 return self.error_json(403, "Blocked cross-site request")

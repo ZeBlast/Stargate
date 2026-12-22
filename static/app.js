@@ -410,7 +410,7 @@ $("#pinKbd").addEventListener("click", () => {
 function parseHash() {
   const h = location.hash.replace(/^#\/?/, "");
   if (h === "pc") { history.replaceState({ share: "@pc", path: "" }, "", "#/browse"); return { share: "@pc", path: "" }; }
-  if (["setup", "certificate", "devices", "add-device", "drive", "landing", "transfers", "storage", "cloud", "trash", "activity", "favourites", "albums", "pipelines", "drives", "computer", "portals", "health", "timeline"].includes(h)) return { page: h, share: null, path: "" };
+  if (["setup", "certificate", "devices", "add-device", "drive", "landing", "transfers", "storage", "cloud", "trash", "activity", "favourites", "albums", "pipelines", "drives", "computer", "portals", "health", "timeline", "share"].includes(h)) return { page: h, share: null, path: "" };
   const st = history.state || {};
   if (h === "album" && st.album) return { page: "album", album: st.album, share: null, path: "" };
   if (h === "search") return { page: "search", share: null, path: "" };
@@ -819,6 +819,7 @@ async function render() {
   if (page === "search") return renderSearchPage();
   if (page === "timeline") return renderTimeline();
   if (page === "portals") return renderPortals();
+  if (page === "share") return renderShareIn();
   if (page === "health") return renderHealth();
   if (!share) return renderHome();
   if (isDeposit(share)) return renderDeposit(share);
@@ -5426,6 +5427,47 @@ async function cloudOk(dest) {
   } catch (err) { toast(err.message, { type: "error" }); return false; }
 }
 
+// ---- files shared to Stargate from another app (the share sheet)
+// The service worker (sw.js) catches the share, keeps the files in its
+// memory only (never on disk) and opens #/share; this page asks for them
+// once and uploads them where the person chooses.
+function sharedFromWorker() {
+  return new Promise((ok) => {
+    const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (!sw) return ok(null);
+    const ch = new MessageChannel(), t = setTimeout(() => ok(null), 4000);
+    ch.port1.onmessage = (e) => { clearTimeout(t); ok(e.data || null); };
+    sw.postMessage({ type: "share-take" }, [ch.port2]);
+  });
+}
+async function renderShareIn() {
+  $("#main").innerHTML = `<div class="page-head"><div><h1>Shared to Stargate</h1><p>Getting what you shared…</p></div></div>`;
+  const got = await sharedFromWorker();
+  const files = (got && got.files) || [], text = got && [got.title, got.text, got.url].filter(Boolean).join("\n");
+  if (!files.length && !text) {
+    $("#main").innerHTML = emptyState(ICONS.upload, "Nothing arrived", "Share from the other app again. If it keeps happening, open Stargate first, then share.", `<a class="btn" href="#/">Home</a>`);
+    return;
+  }
+  const up = state.info && state.info.upload_share;
+  const here = uploadTarget() || (up ? { share: up, path: "" } : null);
+  const total = files.reduce((a, f) => a + f.size, 0);
+  $("#main").innerHTML = `<div class="page-head"><div><h1>Shared to Stargate</h1>${lede(files.length ? `${files.length} file${files.length === 1 ? "" : "s"}, ${fmtSize(total)}` : "Text")}</div></div>
+    <section class="card comp-sec">
+      ${files.length ? `<div class="rows">${files.slice(0, 50).map((f) => `<div class="row"><span class="thumb">${ICONS.doc}</span><span class="nm"><b>${esc(f.name)}</b><small class="where">${fmtSize(f.size)}</small></span></div>`).join("")}${files.length > 50 ? `<p class="muted pad">and ${files.length - 50} more</p>` : ""}</div>
+        <div class="btn-row">${here && !isView() ? `<button class="btn primary" data-share-up>${ICONS.upload}Upload to ${esc(folderName(here.share) + (here.path ? " › " + here.path.split("/").pop() : ""))}</button>` : ""}
+        <span class="muted">${isView() ? "This device can view and save files, but not add them." : "Or open any folder and paste (Ctrl+V), or drop them there."}</span></div>` : ""}
+      ${text ? `<p class="muted">Text: <b>${esc(text.slice(0, 300))}</b></p>${isView() ? "" : `<div class="btn-row"><button class="btn${files.length ? "" : " primary"}" data-share-clip>${ICONS.paste}Put it on Portals</button></div>`}` : ""}
+    </section>`;
+  state.shared = files;
+  const b = $("#main").querySelector("[data-share-up]");
+  if (b) b.addEventListener("click", async () => { b.disabled = true; await enqueue(files, here); state.shared = null; if (here.share) go(here.share, here.path); });
+  const c = $("#main").querySelector("[data-share-clip]");
+  if (c) c.addEventListener("click", async () => {
+    try { await postJSON("/api/clip/put", { text }); toast("On Portals", { type: "success", desc: "Your other devices can copy it from there." }); c.disabled = true; }
+    catch (err) { if (err.message) toast(err.message, { type: "error" }); }
+  });
+}
+
 // Pick files → look for duplicates at the destination → ask → queue.
 async function enqueue(files, dest) {
   if (!files.length) return;
@@ -6040,6 +6082,30 @@ document.addEventListener("keydown", (e) => {
   if ((e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) && sel.length) { e.preventDefault(); return deleteEntries(sel); }
   if (e.key === "F2" && sel.length === 1) { e.preventDefault(); return renameEntry(sel[0]); }
   if (e.key === "Enter" && sel.length === 1) { e.preventDefault(); return runAction("open", sel); }
+});
+
+// ---- paste files and screenshots into the open folder
+// Ctrl+V with files on this computer's clipboard (a screenshot, or files
+// copied in Explorer or Finder) uploads them into the folder that's open.
+// Stargate's own Copy/Cut (above) comes first when something is waiting there.
+function pastedName(f, i) {
+  if (f.name && !/^image\.(png|jpe?g|gif|webp)$/i.test(f.name)) return f;
+  const d = new Date(), p = (n) => String(n).padStart(2, "0");
+  const ext = (f.type.split("/")[1] || "png").replace("jpeg", "jpg");
+  const nm = `Screenshot ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}${i ? ` (${i + 1})` : ""}.${ext}`;
+  return new File([f], nm, { type: f.type, lastModified: Date.now() });
+}
+document.addEventListener("paste", (e) => {
+  const t = e.target;
+  if (t && (t.closest("input, textarea, select, [contenteditable]") || t.isContentEditable)) return;
+  const files = [...((e.clipboardData && e.clipboardData.files) || [])];
+  if (!files.length) return;
+  const pg = parseHash().page;
+  if (!state.share || pg || state.share === "@pc") return;
+  e.preventDefault();
+  if (isView()) return toast("This device can view and save files, but not add them.");
+  if (!writable(state.share)) return toast("This folder is read only. Open a folder you can add to, then paste.");
+  enqueue(files.map(pastedName), destOf(state.share, state.path));
 });
 
 // ---- drag and drop
