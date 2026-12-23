@@ -140,6 +140,10 @@ class HubDriveTests(unittest.TestCase):
                                                "dest": {"share": "T7", "path": ""}})
         self.assertEqual(st, 200, obj)
         self.assertTrue(wait_for(lambda: os.path.exists(os.path.join(self.vols, "ssd", "report.txt")), timeout=30))
+        # the job finishes after the file appears (its fingerprint is checked): a busy drive isn't ejected
+        jid = obj["id"]
+        self.assertTrue(wait_for(lambda: next(j for j in h.request("GET", "/api/jobs")[1]["jobs"] if j["id"] == jid)["status"]
+                                 in ("done", "failed"), timeout=60))
         # Safely remove
         st, obj, _ = h.post("/api/drives/eject", {"id": "vol-d00d0002"})
         self.assertEqual(st, 200, obj)
