@@ -2,6 +2,8 @@
 
 Everything Stargate does, and how to set it up. The [README](../README.md) has the short version.
 
+Something not working? See [Troubleshooting](troubleshooting.md), organised by what you see.
+
 ## 1. Install Python (once)
 
 Stargate needs **Python 3.11 or newer**.
@@ -143,6 +145,7 @@ So someone who picks up your unlocked phone for a minute can look at files, but 
 - **Back where you were.** Closing a photo, or coming back to a folder, scrolls to the last photo you looked at. On a phone, tapping the left or right third of a photo goes back or forward, like a swipe. **Show in folder** (viewer, from search or Favourites) opens the folder that holds the file, on any device.
 - **Guest links.** Right-click a folder (or open an album) and choose **Share with a guest**. Pick how long it works (1 hour, until tonight, 24 hours) and whether they may download everything as a ZIP. You get a QR code and a link. The guest sees only that folder or album, read-only, and nothing else on your hub; they must be on your home network. The link stops by itself at the time you chose, even mid-download, and you can stop it early under **Devices › Guest links**. Photos keep their details, as with any copy.
 - **One-time links**. Right-click a file or a folder and choose **One-time link…**. The first phone or computer to open the link is the only one that can (anyone else gets "already used", and the Activity log notes the try); it stops working as soon as the download finishes, or at the time you chose, whichever is first. A file downloads as itself; a folder can be looked through and then downloads as one ZIP. A download that drops can be tried again from the same device until it completes; a player asking for a part of the file doesn't use it up. Home network only, like every guest link. For sharing beyond your network, see *Sharing beyond home with Proton Drive*.
+- **Drop links: let a visitor send you files.** Under **Devices › Guest links**, press **Ask a visitor for files…**. Pick how long it works, how much they may send (100 MB, 1 GB or 5 GB) and, if you like, a name. They scan the QR code (or open the link) on their phone or laptop, on your home network, and choose files to send; they see only what they sent themselves, never anything on your hub. Only the first device to open the link can use it, and it ends when they press **Done**, at the time you chose, or when you press **Stop**. What they send waits, unopened, until you press **Accept** (or **Decline**, which deletes it unopened) next to the link. Accepted files go through the virus check in the Airlock, like any arrival, into a new folder under **Drops** in your upload folder (for example *Phone uploads › Drops › From Sam 2026-12-22*). Tick **Accept what they send by itself** to skip the waiting step; the virus check still runs. Stopping a link that has files waiting keeps them waiting for you.
 - **Activity log** (sidebar, PIN): what happened on the hub, newest first: pairings and removals, role and clipboard changes, guest links, deletes and restores, landing-zone releases, offload runs, hub handover, Google sign-in and settings. It's kept only on the hub PC (`.secrets/activity.jsonl`, up to about 4 MB) and never sent anywhere. **Clear activity log** starts it fresh (the new log's first line says who cleared it).
 - Phones get the same features with a bottom tab bar (Devices, Search, Transfers, More) and a round upload button.
 
@@ -174,6 +177,18 @@ Search can also find photos by what they show, not only by their names: type `do
 - The band follows the search's filters (`red car on laptop`, `sunset 2024`, `beach in:Holidays`) and each device's folder rules. Words that are filters (`photos`, `screenshots`, `pdf`, dates) aren't sent to the model.
 - **In a folder** too: type into *Filter this folder* and, above the folder's own name matches, a band shows the photos in that folder and the folders inside it that look like the words.
 - How strong a match must be to show: `smart_min` in config.json (default 0.003; higher shows fewer, surer matches).
+- **Similar photos** (a smart search on the Search page) finds sets of photos that look nearly the same and were taken within 15 minutes of each other: bursts, retakes and edited copies. In each set, Stargate suggests the one to keep: the sharpest (measured on the hub's own photos), then the biggest file. Tick **Keep** on any others you want, then **Move the others to the Trash** for one set or **Clean up every set** for all of them. They go to the Trash with Undo, like any delete. How alike photos must be is `similar_min` in config.json (default 0.93; higher finds fewer, closer matches), and how far apart in time `similar_window` (seconds, default 900).
+
+### Text in photos and scans: find the words in pictures
+
+Search can also find the words *inside* pictures: a confirmation code in a screenshot, the shop on a receipt, the name on a sign or a whiteboard, and the text of scanned PDFs. Type the words as usual (`QX7R2P`, `hardware receipt`, `lease oak avenue`); a match shows with the line it was found in, like a document's.
+
+- It's **off until you turn it on**: Menu › This computer › **Text in photos and scans**. Turning it on downloads about 115 MB once (two Python packages, and PaddleOCR's three small text models taken from the RapidOCR package on PyPI, each file checked against a fingerprint kept in Stargate's code) into `.cache/ocr/` in Stargate's folder. Turning it off deletes all of it, and every word it found.
+- Your pictures never leave the PC. The hub reads each one itself, on the processor, and puts the words in its search index (`.secrets/search.db`) beside the file's name. **Info** on a photo shows the words it found, with **Copy the text**.
+- Like smart search, it works only while **nobody is using the PC** and the hub isn't busy. The setting shows how far it has got. A typical photo takes under a second; a full page of small print a few seconds.
+- What it reads: photos and screenshots the viewer opens (JPEG, PNG, WebP, BMP, HEIC) on the hub and on linked computers, which send the hub a 2048 px copy and keep nothing (a linked computer needs this version of Stargate; until then the setting names it). Phones' photos are read once they're backed up to the hub. **Scanned PDFs** on the hub are read too while **Search inside documents** is on, because they're documents: only pages with no text of their own, up to 20 pages per file.
+- It reads printed English and Chinese best, and other languages written in the Latin alphabet mostly, though accents may be lost. Handwriting, very small text and text at a steep angle are often missed, and a word can come out misspelt, so search for a distinctive word or two rather than a whole sentence.
+- The words in photos stay when Search inside documents is turned off (they belong to this setting); a scanned PDF's words go with the rest of the documents' text.
 
 ## Timeline: everything, newest first
 
@@ -183,6 +198,18 @@ Search can also find photos by what they show, not only by their names: type `do
 - The date bar at the right edge jumps to any year at once; the files for that day are fetched as you get there.
 - Open a photo and swipe (or use the arrow keys) through the whole timeline: more are fetched as you go.
 - It's drawn from the hub's search index, so it opens even when a laptop is switched off (its files show greyed out). Google Drive isn't in the index, so it isn't in the Timeline.
+
+## On this day
+
+The home page shows **On this day** when the hub has photos or videos taken on today's date in earlier years: a row for each year ("2 years ago"), newest first. Click one to open it and swipe through the rest. It's drawn from the date each photo was taken (the camera's own record), so it needs nothing turned on, and each device sees only the folders it may open.
+
+## Places: photos by where they were taken (optional, off by default)
+
+Turn on **Places** under **Menu › This computer**. The hub then reads where each photo was taken (most phone photos carry it) and names the town from its own list of about 144,000 towns and cities (`data/places.tsv.gz`, from GeoNames), with no map service and nothing sent anywhere. **Search › Places** shows every place with how many photos were taken there; open one to see them.
+
+- A photo within about 50 km of a town gets that town ("Sintra, Portugal"); further out, the country; at sea, nothing.
+- Positions and place names are kept only in the hub's index (`.secrets/search.db`). Linked computers send a photo's position only while Places is on. Turning it off deletes every position and name from the index.
+- Photos you sent from the Android app with *photo locations* turned off have no position, so they aren't in Places.
 
 ## Away mode: phone and laptop without the hub
 
@@ -207,6 +234,10 @@ The certificate, plainly: while it's at home, the laptop asks the hub for a cert
 - **Select several** with Ctrl-click (Cmd on a Mac) and Shift-click, or tick the boxes on a phone.
 - **Drag and drop** files onto a folder or a device in the sidebar. On the same device they move (hold Ctrl to copy); to another device they're copied (hold Shift to move). Drop files from your desktop onto the window to upload them into the folder you're looking at.
 - **Keyboard:** Ctrl+A select all, Ctrl+C / Ctrl+X then Ctrl+V to copy or move into the open folder, Delete, F2 to rename, Enter to open, Esc to clear.
+- **Paste files and screenshots:** copy files in File Explorer or Finder, or take a screenshot, then press Ctrl+V (Cmd+V on a Mac) in an open folder on the Stargate page: they upload into that folder, through the same duplicate check as any upload. A screenshot is named by the time it was pasted (*Screenshot 2026-12-22 14.05.09.png*). If you've copied or cut files inside Stargate, Ctrl+V pastes those first.
+- **Notifications when work finishes:** tick **Menu › Notify me when work finishes** (per browser; the browser asks once whether Stargate may show notifications). While Stargate is in the background you then get a notification when a transfer or a wormhole finishes or needs a look, when your uploads from this device are done, or when another device has sent files. They're in fixed words, like *Transfer finished*: they never name a file, folder, device or wormhole, because a notification can show on a lock screen. Untick it to stop them.
+- **Send to Stargate from a computer:** on Windows, turn on **Send to Stargate** (on the hub: *This computer*; on a linked computer: its own Stargate page). Then right-click files or folders in File Explorer › **Send to** › **Stargate**. On any computer, the same from a terminal: `python stargate.py --send FILE_OR_FOLDER ...`. From a linked computer they go to the hub, into *<upload folder> › From <that computer's name>*; on the hub itself into *From <hub name>*. Folders keep their folders inside; hidden files are left out. Each file is checked against its fingerprint on arrival and goes through the virus check like any other. Stargate must be running on that computer.
+- **Share to Stargate from another app:** once Stargate is installed as an app on a phone or computer (the browser's *Install* or *Add to Home screen*), it shows up in the share sheet. Share photos or files to it and Stargate opens with them ready to upload to the folder you last had open (or your upload folder). Shared text or a link can go on **Portals**. What you share is held only in the browser's memory until the page takes it, never on disk. If Stargate says *Nothing arrived*, open it once, then share again.
 - Deleting always sends files to the **Recycle Bin** of the computer they're on, so nothing is lost by a slip.
 - **Click** a file to see a preview and its details on the side; **double-click** (or Enter) opens it. Clicking anywhere outside an open file closes it, and the file you had open stays highlighted so you can see where you were. In selection mode, clicking empty space ends the selection.
 - **List or grid:** the switch at the top of every folder. This browser remembers your choice for every folder.
@@ -215,7 +246,7 @@ The certificate, plainly: while it's at home, the laptop asks the hub for a cert
 
 ### Making and editing text files
 
-On the hub (and in *This PC*), right-click empty space › **New text file**, or right-click a text file › **Edit**. The editor is plain text (notes, Markdown, code, CSV, settings files, up to 2 MB). **Save** keeps the file's line endings and encoding, and puts the version before your edit in the Trash for 30 days. If the file changed somewhere else while you were editing, Stargate says so instead of overwriting it. Every save goes through the landing zone's virus check before it's written. View-only devices, read-only folders and files on linked computers can't be edited here (copy a file to the hub to edit it).
+On the hub (and in *This PC*), right-click empty space › **New text file**, or right-click a text file › **Edit**. The editor is plain text (notes, Markdown, code, CSV, settings files, up to 2 MB). **Save** keeps the file's line endings and encoding, and keeps the version before your edit with the file's other versions for 30 days (see *Older versions of a file*). If the file changed somewhere else while you were editing, Stargate says so instead of overwriting it. Every save goes through the landing zone's virus check before it's written. View-only devices, read-only folders and files on linked computers can't be edited here (copy a file to the hub to edit it).
 
 ### This PC: the whole computer, on the computer itself
 
@@ -234,11 +265,33 @@ Right-click any folder › **Pin to the sidebar**, and it sits at the top of the
 - Jobs survive a restart of the hub. A job that was cut off starts again and skips the files it had already finished.
 - Uploads from a browser start right away (the browser has to stay open to send them), but they resume where they left off if Wi-Fi drops or the phone sleeps.
 
+### Keep the hub awake during work (optional, off by default)
+
+A PC that goes to sleep by itself stops a "Tonight (1 AM)" job, a wormhole or an automatic backup halfway; it carries on when someone wakes the PC. To stop that, turn on **Keep awake during work** under *This computer › Privacy and features*.
+
+- While a transfer is running, waiting its turn or scheduled for later, a wormhole run is waiting for a computer or drive, or an automatic backup is being written, Stargate asks the PC not to sleep by itself. As soon as there's nothing left, the PC sleeps as usual.
+- The screen can still turn off. Closing a laptop's lid, or choosing Sleep yourself, still puts it to sleep. Stargate never wakes a PC that is already asleep and never changes your power plan.
+- How: on Windows, `SetThreadExecutionState`, repeated every 30 seconds while there's work; on a Mac, `caffeinate`; on Linux, `systemd-inhibit`. The Mac and Linux helpers end by themselves if Stargate stops.
+- The setting is `keep_awake` in `config.json` (`false` until you turn it on). Turning it on or off is in the activity log.
+
+## Older versions of a file
+
+When a file on the hub is replaced or saved over, Stargate keeps the one that was there: after **Replace** in a copy, move or upload, a wormhole set to replace, a save in the text editor, or a save over the network drive. Open **Info** on the file: **Versions** lists each older one with when, why and which device, and **Save** downloads it to compare. **Put back** restores it, and keeps the file as it is now as a version too, so you can change your mind.
+
+- They're kept in a hidden folder at the top of the shared folder, on the same disk, so keeping one takes no time and no extra space at that moment. Nobody sees that folder: not devices, the network drive or search.
+- Each file keeps its 10 newest older versions (`versions_per_file`), each for 30 days (`versions_days`). After that they move on to the PC's Recycle Bin, as the Trash does.
+- A file renamed through Stargate keeps its versions. Files on linked computers and in *This PC* have none: they go to that computer's Recycle Bin, as before.
+- Turn it off under **Menu › This computer › Keep older versions** (PIN). Versions already kept stay until their time is up.
+
+### A device that changes lots of files is paused
+
+If a device's network drive saves over, renames or deletes 200 files within 5 minutes (a script gone wrong, or ransomware on a laptop that has the drive mapped), Stargate pauses that device's drive: it can still open and copy files, but can't change, add or delete anything. Diagnostics shows it as a problem, the Activity log notes it, and **Devices** shows the device with **Allow again** (PIN). Before you allow it, check that computer. What it deleted is in the Trash, and what it saved over has its older version in Info. Change the numbers with `guard_files` and `guard_minutes` in config.json, or turn it off under **Menu › This computer** (PIN). Deletes and Replace from the Stargate page itself are never counted: you confirm those yourself.
+
 ## Duplicates: same file or same name
 
 Before anything is copied, moved or uploaded, the hub checks the destination:
 - **The same file is already there** (same size and the same SHA-256 fingerprint, even under another name): it says so, and the default is **Skip**.
-- **A different file has the same name:** you choose **Skip**, **Replace** (the old one goes to the Recycle Bin), **Keep both** (the new one becomes `name (2).jpg`) or **Rename**. Tick **Do this for all** to answer once for a whole batch.
+- **A different file has the same name:** you choose **Skip**, **Replace** (on the hub the old one is kept as an older version, see *Older versions of a file*; elsewhere it goes to the Recycle Bin), **Keep both** (the new one becomes `name (2).jpg`) or **Rename**. Tick **Do this for all** to answer once for a whole batch.
 
 ## Already on another device
 
@@ -248,7 +301,7 @@ Files show a small badge when an identical copy exists on another device: **On P
 
 - **Never half a file.** Every file is written under a hidden temporary name in the destination folder, flushed to disk, checked, and only then renamed into place in one step, and the rename itself is flushed to disk too. After a crash there's no partial file; after a power cut you have the old file or the new one, never a mix (leftovers are cleaned up automatically). Settings, device lists and the transfer queue are saved the same way.
 - **Replace never loses the old file.** If the old file can't go to the Recycle Bin, the replace stops and says so, instead of overwriting it.
-- **Fingerprint checked end to end.** Each copy's SHA-256 is compared with the original's before it's put in place. Copies on the same PC are read back from disk and checked too (`verify_copies`). A file that doesn't match is thrown away and reported, never delivered.
+- **Fingerprint checked end to end.** Each copy's SHA-256 is compared with the original's before it's put in place. Copies on the same PC are read back from disk and checked too (`verify_copies`). A file that doesn't match is thrown away and reported, never delivered. On the **Transfers** page, a finished copy or move shows a **green check** when every file it placed was checked this way. It's all or nothing: one file that couldn't be checked (with `verify_copies` off, or going to Google Drive, which gives Stargate nothing to check against), a problem, or a file held by the virus check, and there's no check.
 - **Uploads in checked pieces.** Browser uploads go in 8 MB pieces, each with its own fingerprint. A damaged piece is refused and sent again, and a dropped connection resumes from the last good piece. The whole file is checked once more at the end.
 - **The virus check is checked too.** The landing zone fingerprints a file when it arrives and again before delivering it, so nothing can be swapped in between.
 - **Encrypted on the network.** Everything travels over HTTPS with the hub's own certificate, which also detects any change in transit.
@@ -406,6 +459,8 @@ Documents are read on the computer that holds them, so a laptop's file never has
 
 Click a folder to look inside it, sorted by size.
 
+**Only one copy** (beside the computers) lists the shared folders with files that exist in one place only, biggest first: how much of each has no copy on another computer or another disk. Those are the files a broken disk or a lost laptop would take with it. **Back up…** opens a new wormhole from that folder, ready to point at a drive or another computer. A copy counts when the same file (same size, then the same SHA-256 fingerprint) is on another computer or on another disk of the same one; a second copy on the same disk doesn't. Fingerprints are worked out in the background, so a big library can show *still checking* for a while. Google Drive isn't counted, and a computer that has been off since the hub started isn't either (the card names it).
+
 **Nothing is copied that won't fit.** Before any copy, move, upload or offload starts, the hub checks that the destination has room and still leaves 1 GB free (`"min_free_mb"` in `config.json`). If not, it says so straight away instead of failing half-way.
 
 **Folder size limits.** On a folder's Storage page, click **Set a limit**. From 90 % full the folder shows a warning; a file that would take it past its limit is refused (an upload waiting in the landing zone stays there until there's room). Limits for a laptop's folders are set on that laptop, on its Stargate page (**Edit** on the folder, *Size limit*), so each computer stays in charge of its own disk.
@@ -496,7 +551,7 @@ The hub also renews its own HTTPS certificate by itself (checked every hour, ren
 
 ## Updating Stargate
 
-Stargate never checks for updates by itself. Menu › This computer › **Updates**: type a folder (for example a USB stick holding `stargate.zip` and `stargate.zip.sig`) or an `https://` address of a release `.zip`, and press **Check for updates**. A release is installed only if its signature matches the release key of the copy you already have, and it never touches your settings, keys or cache. **Install and restart** keeps the version it replaces, so **Roll back** puts it back in one go. A release that needs different helper packages has to be unzipped into a new folder instead (the page says so).
+Stargate never checks for updates by itself. Menu › This computer › **Updates**: type a folder (for example a USB stick holding `stargate.zip` and `stargate.zip.sig`) or an `https://` address of a release `.zip`, and press **Check for updates**. To follow the published releases, use `https://github.com/ZeBlast/Stargate/releases/latest/download/stargate.zip`: it always points at the newest one. A release is installed only if its signature matches the release key of the copy you already have, and it never touches your settings, keys or cache. **Install and restart** keeps the version it replaces, so **Roll back** puts it back in one go. A release that needs different helper packages has to be unzipped into a new folder instead (the page says so).
 
 ## Switching which computer is the hub
 
@@ -697,11 +752,13 @@ Stargate's packages are pinned to exact versions in `requirements.txt`, each wit
 | `python stargate.py --link FH1-…` | (On a laptop, without the browser page) link it to the hub. The hub gives you this command |
 | `python stargate.py --share FOLDER [--as NAME] [--writable]` | (On a laptop) share a folder with the hub, read only unless `--writable` |
 | `python stargate.py --unlink` | (On a laptop) stop sharing with the hub |
+| `python stargate.py --send FILE_OR_FOLDER ...` | Send files to the hub, through its virus check: from a linked computer into *From <computer>*, or on the hub into *From <hub>*. Stargate must be running |
 | `python stargate.py --away` | (On a linked laptop) run away mode from a terminal. The laptop's Stargate page does this for you |
 | `python stargate.py --remote-link` | (On the hub) make a one-time code to link a remote computer over the tailnet |
 | `python stargate.py --remote-approve ID` | (On the hub) let a newly linked remote computer in |
 | `python stargate.py --remote-remove ID` | (On the hub) remove a remote computer's access: its certificate and its tailnet node, both checked |
 | `python stargate.py --remote-status` | (On the hub) show the channel, the tailnet, remote computers and removals |
+| `python tools/make_release.py KEY.pem` | Build `release/stargate.zip` from the current commit, sign it and check the signature against the pinned release key (for whoever publishes releases) |
 | `python tools/verify_release.py stargate.zip` | Check a release's signature (`stargate.zip.sig` beside it) against the release key before installing it |
 | `start-windows.bat --console` | Run the hub with its log in a terminal window instead of in the background (also `start.sh --console`) |
 

@@ -834,19 +834,24 @@ class LinkAgent:
         return {"status": 200, "ctype": ctype, "size": size, "name": os.path.basename(full)}, (src, 0, size)
 
     def op_smallcopy(self, args):
-        """A 512 px, quality 95 copy of a photo for the hub's smart
-        search, made in memory; nothing is kept here."""
+        """A copy of a photo, quality 95, made in memory; nothing is kept
+        here: 512 px for the hub's smart search, or up to 2048 ("px") for
+        Text in photos. The answer says the size it was made for."""
         full = self.path(args)
         if not os.path.isfile(full):
             raise FileNotFoundError
         fn = getattr(self.h, "small_copy", None)
         try:
-            data = fn(full) if fn else None
+            px = max(256, min(2048, int(args.get("px") or 512)))
+        except (TypeError, ValueError):
+            px = 512
+        try:
+            data = fn(full, px) if fn else None
         except Exception:  # noqa: BLE001 - not a photo, or one Pillow can't read
             data = None
         if not data:
             return {"status": 415}, json.dumps({"error": "Not a photo this computer can read"}).encode()
-        return {"status": 200, "ctype": "image/jpeg", "size": len(data)}, data
+        return {"status": 200, "ctype": "image/jpeg", "size": len(data), "px": px}, data
 
     def op_viewdone(self, args):
         """The viewer on the hub closed: remove what it needed here."""
@@ -953,7 +958,10 @@ class LinkAgent:
         if not os.path.isfile(full):
             raise FileNotFoundError
         allow = bool(args.get("text")) and self.h.cfg.get("share_contents_for_search", True)
-        return {"status": 200}, json.dumps(self.h.extract(full, allow)).encode()
+        r = self.h.extract(full, allow)
+        if not args.get("gps"):
+            r.pop("gps", None)  # where a photo was taken goes to the hub only while its Places is on
+        return {"status": 200}, json.dumps(r).encode()
 
     def op_snap(self, args):
         """Every file below a folder, [path, size, mtime], for pipelines

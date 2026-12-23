@@ -7,3 +7,4 @@ android/build/
 .venv/
 .updates/
 *.sgb
+/release/

@@ -65,11 +65,12 @@ def clean_partials(home):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def remove_all(home, wait=10.0):
-    """Delete everything. Windows keeps a DLL locked for a moment after the
-    worker that loaded it has ended, so a file still in use is tried again
-    for up to `wait` seconds; what's left after that goes at the next start."""
-    d = smart_dir(home)
+def remove_all(home, wait=10.0, folder=None):
+    """Delete everything (in `folder`, else .cache/smart). Windows keeps a DLL
+    locked for a moment after the worker that loaded it has ended, so a file
+    still in use is tried again for up to `wait` seconds; what's left after
+    that goes at the next start."""
+    d = folder or smart_dir(home)
     deadline = time.time() + wait
     while True:
         shutil.rmtree(d, ignore_errors=True)
@@ -155,15 +156,16 @@ def _drop(p):
         pass
 
 
-def install_packages(home, progress, pip=None, requirements=REQUIREMENTS):
-    """pip, with the hashes in requirements-smart.txt required, into a fresh
-    folder that only becomes site/ when it all worked. Raises SetupError."""
+def install_packages(home, progress, pip=None, requirements=REQUIREMENTS, dest=None, size="about 140 MB"):
+    """pip, with the hashes in `requirements` required, into a fresh folder
+    that only becomes `dest` (smart search's site/) when it all worked.
+    Raises SetupError."""
     pip = pip or [sys.executable, "-m", "pip"]
-    final = site_dir(home)
+    final = dest or site_dir(home)
     tmp = final + ".part"
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(os.path.dirname(final), exist_ok=True)
-    progress("Installing the packages (about 140 MB)")
+    progress(f"Installing the packages ({size})")
     try:
         r = stargate_proc.run(pip + ["install", "--target", tmp, "--no-deps", "--require-hashes", "--only-binary=:all:",
                                      "--disable-pip-version-check", "--no-input", "-q", "-r", requirements],

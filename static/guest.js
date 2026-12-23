@@ -56,6 +56,7 @@
     untilText();
     timer = setInterval(untilText, 30000);
     if (info.kind === "file") return loadFile();
+    if (info.kind === "drop") return loadDrop();
     load("");
     if (info.kind === "folder") liveOpen();
   }
@@ -115,6 +116,84 @@
     $("gFileDl").addEventListener("click", () => {
       if (!info.once) return;
       setTimeout(() => { $("gFileDl").classList.remove("primary"); $("gFileDl").textContent = "Downloading…"; $("gFileNote").textContent = "If the download fails, tap it again. Once it finishes, the link is used up."; }, 50);
+    });
+  }
+
+  // A drop link: the visitor sends files to the owner. They see only what
+  // they sent themselves; nothing on the hub is listed.
+  let sending = false;
+  function loadDrop() {
+    const d = info.drop;
+    $("gFoot").textContent = "Only this device can use this link. The owner sees your files after their virus check, and decides what to keep. You can't see anything else on their computer.";
+    if (d.done) return dropDone();
+    $("gBody").innerHTML = `<div class="g-drop" id="gDrop">
+      <label class="g-drop-zone" id="gDropZone"><input type="file" id="gDropPick" multiple hidden>
+        <b>Choose files to send</b><span class="hint">or drop them here · up to <span id="gDropLeft">${fmtSize(d.left)}</span> more</span></label>
+      <div class="rows g-rows" id="gDropList">${d.sent.map((f) => sentRow(f.name, f.size, "Sent")).join("")}</div>
+      <button class="btn primary" id="gDropDone"${d.sent.length ? "" : " hidden"}>Done: I've sent everything</button>
+    </div>`;
+    $("gDropPick").addEventListener("change", (e) => { sendFiles([...e.target.files]); e.target.value = ""; });
+    const z = $("gDropZone");
+    z.addEventListener("dragover", (e) => { e.preventDefault(); z.classList.add("over"); });
+    z.addEventListener("dragleave", () => z.classList.remove("over"));
+    z.addEventListener("drop", (e) => { e.preventDefault(); z.classList.remove("over"); sendFiles([...e.dataTransfer.files]); });
+    $("gDropDone").addEventListener("click", async () => {
+      if (sending) return;
+      try { info = await api("/g/api/drop/done", {}); dropDone(); } catch (e) { if (e.message !== "ended") alertBox(e.message); }
+    });
+  }
+  function sentRow(name, size, state, id) {
+    return `<div class="g-row"${id ? ` id="${id}"` : ""}><span class="grow">${esc(name)}</span><span class="hint">${fmtSize(size)}</span><span class="badge${state === "Sent" ? "" : " secondary"}">${esc(state)}</span></div>`;
+  }
+  function dropDone() {
+    const n = info.drop.sent.length;
+    $("gBody").innerHTML = `<div class="g-file"><b>Thanks, that's everything</b><span class="hint">${n} file${n === 1 ? "" : "s"} sent (${fmtSize(info.drop.sent.reduce((a, f) => a + f.size, 0))}). You can close this page.</span></div>`;
+  }
+  async function sendFiles(files) {
+    if (!files.length) return;
+    sending = true;
+    $("gDropDone").hidden = true;
+    for (const f of files) {
+      const id = "s" + Math.random().toString(36).slice(2);
+      $("gDropList").insertAdjacentHTML("beforeend", sentRow(f.name, f.size, "Waiting", id));
+    }
+    const rows = [...$("gDropList").querySelectorAll(".g-row[id]")].slice(-files.length);
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i], row = rows[i], badge = row.querySelector(".badge");
+      badge.textContent = "Sending…";
+      try {
+        const r = await upload(f, (p) => { badge.textContent = `${Math.round(p * 100)}%`; });
+        badge.textContent = "Sent"; badge.classList.remove("secondary");
+        $("gDropLeft").textContent = fmtSize(r.left);
+        row.removeAttribute("id");
+      } catch (e) {
+        if (e.message === "ended") return;
+        badge.textContent = "Not sent"; row.title = e.message;
+        row.insertAdjacentHTML("beforeend", `<small class="hint g-drop-err">${esc(e.message)}</small>`);
+      }
+    }
+    sending = false;
+    $("gDropDone").hidden = false;
+  }
+  // One file per request, with progress. XHR, because fetch can't report upload progress.
+  function upload(file, progress) {
+    return new Promise((ok, fail) => {
+      const x = new XMLHttpRequest();
+      x.open("POST", "/g/api/drop");
+      x.withCredentials = true;
+      x.setRequestHeader("X-Stargate", "1");
+      x.setRequestHeader("X-Name", encodeURIComponent(file.name));
+      x.setRequestHeader("Content-Type", "application/octet-stream");
+      x.upload.onprogress = (e) => { if (e.lengthComputable) progress(e.loaded / e.total); };
+      x.onload = () => {
+        let j = {};
+        try { j = JSON.parse(x.responseText || "{}"); } catch { /* not JSON */ }
+        if (x.status === 401 || (x.status === 410 && !info.drop.done && /expired|stopped/.test(j.error || ""))) { ended(j.error); return fail(new Error("ended")); }
+        if (x.status !== 200) return fail(new Error(j.error || "It didn't arrive. Try again."));
+        ok(j);
+      };
+      x.onerror = () => fail(new Error("The connection dropped. Try that file again."));
+      x.send(file);
     });
   }
 
