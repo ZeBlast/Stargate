@@ -8953,7 +8953,8 @@ def ocr_hooks():
         return SEARCH.ocr_counts(devs, stargate_ocr.PHOTO_EXT, pdfs) if SEARCH else (0, 0)
     return types.SimpleNamespace(
         todo=todo, counts=counts,
-        save=lambda r, text: SEARCH.set_ocr(r["id"], r["size"], r["mtime"], text) if SEARCH else None,
+        # turned off while a batch finishes: its words aren't kept
+        save=lambda r, text: SEARCH.set_ocr(r["id"], r["size"], r["mtime"], text) if SEARCH and OCR else None,
         hub_image=ocr_hub_image, hub_pdf=ocr_hub_pdf, remote_image=ocr_remote_image,
         link_state=ocr_link_state, link_name=smart_link_name,
         busy=scrub_should_wait, idle_seconds=idle_seconds, fullscreen=fullscreen_app,
@@ -8983,10 +8984,16 @@ def stop_ocr():
     with OCR_SWITCH:
         oc, OCR = OCR, None
         if oc is not None:
-            OCR_LAST = threading.Thread(target=oc.remove_all, name="stargate-ocr-off", daemon=True)
+            # the words go once the reader has stopped, so a batch that was
+            # finishing can't put any back
+            def off():
+                oc.remove_all()
+                if SEARCH:
+                    SEARCH.clear_ocr()
+            OCR_LAST = threading.Thread(target=off, name="stargate-ocr-off", daemon=True)
             OCR_LAST.start()
-        else:
-            stargate_ocr.remove_files(DATA_DIR)
+            return
+        stargate_ocr.remove_files(DATA_DIR)
     if SEARCH:
         SEARCH.clear_ocr()
 HASHES = None    # file fingerprints (stargate_jobs.HashCache), set up on first use

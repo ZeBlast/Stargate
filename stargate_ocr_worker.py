@@ -303,6 +303,8 @@ class FakeOcr:
         small = im.convert("RGB").resize((8, 8))
         px = list(small.getdata())
         avg = tuple(sum(p[i] for p in px) / len(px) for i in range(3))
+        if sum((a - b) ** 2 for a, b in zip(avg, (250, 0, 250))) < 40 ** 2:
+            raise RuntimeError("the model choked on this picture")  # as a real one can on an odd picture
         for c, words in self.WORDS.items():
             if sum((a - b) ** 2 for a, b in zip(avg, c)) < 40 ** 2:
                 return list(words)
@@ -350,7 +352,11 @@ def serve(args, fin, fout):
                     raise ValueError(f"expected a picture of {w} x {hh} RGB pixels, at most {MAX_SIDE} on a side")
                 if os.environ.get("STARGATE_OCR_FAKE_CRASH") == "read":
                     os._exit(3)
-                lines = engine.read(Image.frombytes("RGB", (w, hh), payload))
+                try:
+                    lines = engine.read(Image.frombytes("RGB", (w, hh), payload))
+                except Exception as e:  # noqa: BLE001 - this picture, not the engine: the hub moves on
+                    frames.write_frame(fout, {"ok": False, "unreadable": True, "error": f"{type(e).__name__}: {e}"})
+                    continue
                 frames.write_frame(fout, {"ok": True, "text": "\n".join(lines), "lines": len(lines)})
             else:
                 raise ValueError(f"unknown request {op!r}")
