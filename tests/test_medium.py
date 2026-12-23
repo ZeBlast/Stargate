@@ -218,6 +218,39 @@ class Backfill(unittest.TestCase):
             hub.stop()
 
 
+class MediumHomeThroughLinks(unittest.TestCase):
+    """A shared folder named through a link (macOS /var is /private/var; a
+    Windows temp folder can be a short 8.3 name) is still home: resolve()
+    hands medium_home the real path, so both sides compare real paths."""
+
+    def test_share_named_through_a_link(self):
+        import tempfile
+        import stargate
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        real = os.path.join(tmp.name, "real")
+        os.makedirs(real)
+        link = os.path.join(tmp.name, "link")
+        try:
+            os.symlink(real, link, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            if sys.platform != "win32":
+                raise
+            import _winapi
+            _winapi.CreateJunction(real, link)
+        # the link goes first (cleanups run last-in, first-out); rmdir on a
+        # junction or unlink on a symlink leaves the folder it points at
+        self.addCleanup(os.rmdir if sys.platform == "win32" else os.unlink, link)
+        photo = os.path.join(os.path.realpath(link), "a.jpg")
+        cfg, hub = stargate.CFG, stargate.IS_HUB
+        stargate.CFG, stargate.IS_HUB = {"keep_medium": True, "_shares": {"Pictures": link}}, True
+        try:
+            self.assertTrue(stargate.medium_home(photo))
+            self.assertTrue(stargate.medium_home(os.path.join(link, "a.jpg")))
+        finally:
+            stargate.CFG, stargate.IS_HUB = cfg, hub
+
+
 class MediumWaitsItsTurn(unittest.TestCase):
     """Medium copies never hold up thumbnails, and the
     backfill goes through the same low-priority queue and off switch."""
