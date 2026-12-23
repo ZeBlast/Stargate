@@ -7636,6 +7636,9 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
         h = self.headers.get("X-Id", "")
         n = int(self.headers.get("Content-Length") or 0)
         if n <= 0 or n > 400_000:
+            # Read what was sent first (drain closes the connection instead
+            # past a few MB), so the browser gets the answer, not a reset.
+            self.drain()
             self.close_connection = True
             return self.error_json(413, "Poster too large")
         raw = self.rfile.read(n)
