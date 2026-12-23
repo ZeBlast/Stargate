@@ -30,6 +30,7 @@ def png(rgb):
 
 
 RED, GREEN, BLUE = (220, 20, 20), (20, 200, 20), (20, 20, 220)
+CHOKE = (250, 0, 250)  # the fake engine fails on this one, as a real model can on an odd picture
 
 
 @unittest.skipIf(Image is None, "needs Pillow")
@@ -71,10 +72,17 @@ class Pass(unittest.TestCase):
                 raise ValueError("old")
             if r["data"] == "gone":
                 raise OSError("went away")
+            if r["data"] == "slow":
+                raise TimeoutError("the link didn't answer in time")
+            return r["data"]
+
+        def hub_image(r):
+            if r["data"] == "locked":
+                raise PermissionError("another program has it open")
             return r["data"]
         return types.SimpleNamespace(
             todo=todo, save=save, counts=lambda: (len(self.saved), len(self.rows)),
-            hub_image=lambda r: r["data"], hub_pdf=lambda r: None, remote_image=remote,
+            hub_image=hub_image, hub_pdf=lambda r: None, remote_image=remote,
             link_state=lambda d: self.states.get(d, "ok"), link_name=lambda d: d.title(),
             busy=lambda: False, idle_seconds=lambda: self.idle, submit=lambda fn: fn())
 
@@ -129,6 +137,39 @@ class Pass(unittest.TestCase):
         self.assertTrue(wait_for(lambda: len(self.saved) == 2, timeout=30))
         self.assertEqual(set(self.saved.values()), {""})
 
+    def test_a_picture_the_engine_chokes_on_doesnt_stop_reading(self):
+        self.row("hub", "P", "odd.png", png(CHOKE))
+        self.row("hub", "P", "receipt.png", png(RED))
+        self.start()
+        self.assertTrue(wait_for(lambda: len(self.saved) == 2, timeout=30), (self.saved, self.o.status()))
+        self.assertEqual(self.text("odd.png"), "")
+        self.assertEqual(self.o.state, "ready", self.o.status())
+
+    def test_a_slow_computer_is_set_aside_not_the_whole_pass(self):
+        self.row("lap", "L", "slow.png", "slow")
+        self.row("lap", "L", "next.png", png(RED))
+        self.row("hub", "P", "receipt.png", png(RED))
+        self.start()
+        self.assertTrue(wait_for(lambda: self.text("receipt.png"), timeout=30), (self.saved, self.o.status()))
+        self.assertIsNone(self.text("slow.png"), "not marked read: tried again next pass")
+        self.assertEqual(self.o.state, "ready", self.o.status())
+
+    def test_a_locked_file_on_the_hub_is_tried_again_later(self):
+        self.row("hub", "Busy", "locked.png", "locked")
+        self.row("hub", "P", "receipt.png", png(RED))
+        self.start()
+        self.assertTrue(wait_for(lambda: self.text("receipt.png"), timeout=30), (self.saved, self.o.status()))
+        self.assertIsNone(self.text("locked.png"), "a file that couldn't be opened just now isn't marked read")
+
+    def test_an_unlinked_computer_isnt_shown_as_offline(self):
+        self.row("old-laptop", "L", "x.png", png(RED))
+        self.states["old-laptop"] = "gone"
+        self.row("hub", "P", "receipt.png", png(RED))
+        self.start()
+        self.assertTrue(wait_for(lambda: self.text("receipt.png"), timeout=30))
+        self.assertTrue(wait_for(lambda: self.o.status().get("offline") is not None, timeout=10))
+        self.assertNotIn("Old-Laptop", self.o.status()["offline"])
+
     def test_turning_off_removes_the_folder(self):
         self.start()
         os.makedirs(os.path.join(stargate_ocr.models_dir(self.home)), exist_ok=True)
@@ -140,3 +181,31 @@ class Pass(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TurningOff(unittest.TestCase):
+    """The words go only once the reader has stopped, so none come back."""
+
+    def test_words_are_cleared_after_the_reader_has_stopped(self):
+        from unittest import mock
+        import stargate
+        calls = []
+
+        class Index:
+            def set_ocr(self, *a):
+                calls.append("save")
+
+            def clear_ocr(self):
+                calls.append("clear")
+        hooks = stargate.ocr_hooks()
+
+        class Reader:
+            def remove_all(self):
+                hooks.save({"id": 1, "size": 1, "mtime": 1}, "words")  # a batch still finishing
+                calls.append("stopped")
+        home = tempfile.mkdtemp(prefix="ocr-off-")
+        with mock.patch.object(stargate, "SEARCH", Index()), mock.patch.object(stargate, "OCR", Reader()), \
+                mock.patch.object(stargate, "DATA_DIR", home):
+            stargate.stop_ocr()
+            stargate.OCR_LAST.join(10)
+        self.assertEqual(calls, ["stopped", "clear"])

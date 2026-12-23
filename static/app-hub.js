@@ -653,7 +653,7 @@ async function renderComputer() {
         ${sw("client_certs", s.client_certs, "Device certificates", "Anything without its own certificate is refused. Leave on.")}
         ${sw("keep_awake", s.keep_awake, "Keep awake during work", keepAwakeLine(s), !(s.keep_awake_now && s.keep_awake_now.supported) && !s.keep_awake)}
         ${sw("versions", s.versions, "Keep older versions", s.versions ? `A file replaced or saved over keeps the one before for ${s.versions_days || 30} days (Info › Versions)${s.versions_usage && s.versions_usage.count ? `: ${s.versions_usage.count.toLocaleString()} kept, ${fmtSize(s.versions_usage.size)}` : ""}.` : "Off. A replaced file goes to the Recycle Bin instead.")}
-        ${sw("guard", s.guard, "Pause a device that changes lots of files", s.guard ? `A device whose network drive saves over or deletes ${s.guard_files || 200} files in ${s.guard_minutes || 5} minutes is paused until you allow it again.` : "Off. A program gone wrong on another computer can change every file on the drive.")}
+        ${sw("guard", s.guard, "Pause a device that changes lots of files", s.guard ? `A device whose network drive saves over, renames or deletes ${s.guard_files || 200} files in ${s.guard_minutes || 5} minutes is paused until you allow it again.` : "Off. A program gone wrong on another computer can change every file on the drive.")}
         ${sw("pc_view", s.pc_view, "This PC", "Browse every folder on this PC, in this browser only.")}
         ${sw("autostart", s.autostart, "Start when I sign in", "Runs in the background from sign-in.")}
         ${s.sendto_ok ? sw("sendto", s.sendto, "Send to Stargate", "Right-click files in File Explorer › Send to › Stargate puts them in your upload folder here, through the virus check.") : ""}

@@ -8,3 +8,4 @@ android/build/
 .updates/
 *.sgb
 tools/bin/
+/release/

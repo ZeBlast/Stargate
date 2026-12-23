@@ -56,6 +56,31 @@ class PlaceNames(unittest.TestCase):
         self.assertIsNone(p.name_of("x", None))
         self.assertIsNone(p.name_of(91, 0))
 
+    def make(self, lines, raw=None):
+        import gzip
+        import tempfile
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        path = os.path.join(d, "places.tsv.gz")
+        if raw is not None:
+            with open(path, "wb") as f:
+                f.write(raw)
+        else:
+            with gzip.open(path, "wt", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+        return stargate_places.Places(path)
+
+    def test_a_town_up_to_250_km_north_or_south_gives_its_country(self):
+        p = self.make(["@XX\tExampleland", "13.05\t20.0\tFarville\t0\tXX"])
+        self.assertEqual(p.name_of(10.9, 20.0), "Exampleland")  # about 239 km due south
+
+    def test_a_broken_list_names_nothing_and_does_not_raise(self):
+        import gzip
+        whole = gzip.compress(("@XX\tExampleland\n" + "10.0\t20.0\tTown\t0\tXX\n" * 2000).encode())
+        p = self.make(None, raw=whole[: len(whole) // 2])
+        self.assertIsNone(p.name_of(10.0, 20.0))
+        self.assertFalse(p.ready())
+
     @unittest.skipIf(Image is None, "needs Pillow")
     def test_gps_from_a_photo(self):
         ex = Image.open(io.BytesIO(photo(gps=LISBON))).getexif()
@@ -66,6 +91,51 @@ class PlaceNames(unittest.TestCase):
 
 
 @unittest.skipIf(Image is None, "needs Pillow")
+class IndexQueries(unittest.TestCase):
+    """The index's queries behind On this day and Places, on their own."""
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        import stargate_search
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.ix = stargate_search.SearchIndex(os.path.join(self.dir, "s.db"))
+        self.addCleanup(self.ix.db.close)
+
+    def add(self, rows):
+        """rows: (path, taken, place)"""
+        self.ix.db.executemany(
+            "INSERT INTO files (dev, share, path, name, dir, kind, size, mtime, taken, place) "
+            "VALUES ('hub', 'Pictures', ?, ?, 0, 'photo', 10, ?, ?, ?)",
+            [(p, p.rsplit("/", 1)[-1], t, t, place) for p, t, place in rows])
+        self.ix.db.commit()
+
+    def test_on_this_day_keeps_every_year_however_many_photos_the_newest_has(self):
+        last = years_ago(1)
+        self.add([(f"busy/{n}.jpg", last + n, None) for n in range(2100)] + [("old.jpg", years_ago(9), None)])
+        got = self.ix.on_this_day(time.localtime().tm_mon, time.localtime().tm_mday, time.localtime().tm_year, limit=50)
+        self.assertEqual(sorted(got), sorted({time.localtime(last).tm_year, time.localtime(years_ago(9)).tm_year}))
+        self.assertTrue(all(len(v) <= 50 for v in got.values()))
+
+    def test_places_are_counted_in_one_go_with_their_newest_visible_photo(self):
+        self.add([(f"Lisbon/{n}.jpg", 1000 + n, "Lisbon") for n in range(6000)]
+                 + [("Private/newest.jpg", 99999, "Lisbon"), ("Tokyo/t.jpg", 500, "Tokyo")])
+        calls = []
+        real = self.ix.db
+        self.addCleanup(setattr, self.ix, "db", real)
+
+        class Counting:
+            def execute(self, *a):
+                calls.append(a[0])
+                return real.execute(*a)
+        self.ix.db = Counting()
+        got = self.ix.place_summary(lambda e: not e["path"].startswith("Private/"))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual([(p, n) for p, n, _ in got], [("Lisbon", 6000), ("Tokyo", 1)])
+        self.assertEqual(got[0][2]["path"], "Lisbon/5999.jpg")
+
+
 class OnTheHub(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

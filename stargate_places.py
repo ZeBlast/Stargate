@@ -50,7 +50,7 @@ class Places:
             if self.cells is None:
                 try:
                     self._load()
-                except OSError:
+                except (OSError, EOFError, ValueError):  # missing, cut short or garbled: no names
                     self.cells = {}
             return bool(self.cells)
 
@@ -61,7 +61,8 @@ class Places:
         best = None
         coslat = max(0.05, math.cos(math.radians(lat)))
         reach = 1 + int(COUNTRY_KM / (111 * coslat))  # cells across in longitude
-        for dy in (-2, -1, 0, 1, 2):
+        up = 1 + int(COUNTRY_KM / 111)  # and in latitude
+        for dy in range(-up, up + 1):
             for dx in range(-reach, reach + 1):
                 cx = (math.floor(lon) + dx + 180) % 360 - 180
                 for plat, plon, name, cc in self.cells.get((math.floor(lat) + dy, cx), ()):

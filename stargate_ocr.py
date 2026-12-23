@@ -199,6 +199,10 @@ def scanned_pages(path, limit=MAX_PDF_PAGES):
     return out
 
 
+class _Later(Exception):
+    """A file to try again on a later pass (its computer is slow, or it's in use)."""
+
+
 class OcrClient(stargate_smart.WorkerClient):
     label = "text reading"
 
@@ -208,6 +212,8 @@ class OcrClient(stargate_smart.WorkerClient):
 
     def read(self, w, h, data, timeout=120):
         hd, _ = self._call({"op": "read", "w": w, "h": h}, data, timeout=timeout)
+        if not hd.get("ok") and hd.get("unreadable"):
+            raise ValueError("the model couldn't read this picture")  # read, with no words
         self._ok(hd)
         return str(hd.get("text") or "")
 
@@ -371,7 +377,8 @@ class Ocr:
                         st = self.hooks.link_state(r["dev"])
                         if st != "ok":
                             skip.add(r["dev"])
-                            (self._waiting if st == "old" else self._offline)[r["dev"]] = self.hooks.link_name(r["dev"])
+                            if st != "gone":  # unlinked: not offline, just no longer read
+                                (self._waiting if st == "old" else self._offline)[r["dev"]] = self.hooks.link_name(r["dev"])
                 rows = [r for r in rows if r["dev"] not in skip][:BATCH]
                 if not rows:
                     self._show_progress()
@@ -391,6 +398,9 @@ class Ocr:
                 text = self._read(r)
             except (stargate_smart.EngineError, stargate_smart.WorkerDied, TimeoutError):
                 raise
+            except _Later:  # a linked computer too slow just now, or a hub file in use
+                skip.add(r["dev"] if r["dev"] != "hub" else (r["dev"], r["share"]))
+                continue
             except ValueError as e:   # not something it can read: marked read, tried again when it changes
                 if r["dev"] != "hub" and str(e) == "old":
                     skip.add(r["dev"])
@@ -419,7 +429,12 @@ class Ocr:
             for page in scanned_pages(path):
                 parts.append(self.client.read(*pixels(page)))
             return "\n".join(p for p in parts if p)
-        src = self.hooks.hub_image(r) if r["dev"] == "hub" else self.hooks.remote_image(r)
+        try:
+            src = self.hooks.hub_image(r) if r["dev"] == "hub" else self.hooks.remote_image(r)
+        except TimeoutError as e:  # the link, not the reader: that computer waits for the next pass
+            raise _Later(str(e)) from e
+        except (PermissionError, BlockingIOError, InterruptedError) as e:  # in use just now
+            raise _Later(str(e)) from e
         if src is None:
             if r["dev"] == "hub":
                 return None

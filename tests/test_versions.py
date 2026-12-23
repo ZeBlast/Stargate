@@ -172,6 +172,40 @@ class DriveSaveHook(unittest.TestCase):
             self.assertEqual(f.read(), b"second")
 
 
+class HubPaths(unittest.TestCase):
+    """The hub's own helpers around versions."""
+
+    def setUp(self):
+        from unittest import mock
+        import stargate
+        self.sg = stargate
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.root = os.path.join(self.dir, "Docs")
+        os.makedirs(self.root)
+        self.v = sv.Versions(os.path.join(self.dir, "versions.json"), write_json)
+        for p in (mock.patch.object(stargate, "VERSIONS", self.v), mock.patch.object(stargate, "HAVE_TRASH", False),
+                  mock.patch.object(stargate, "CFG", {"_shares": {"Docs": self.root}})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_versions_of_a_removed_shared_folder_still_expire(self):
+        full = os.path.join(self.root, "a.txt")
+        with open(full, "w") as f:
+            f.write("old")
+        rec = self.v.keep(self.root, "Docs", "a.txt", full)
+        self.sg.CFG["_shares"] = {}  # the folder is no longer shared
+        self.v.expired = lambda days: [rec]
+        self.sg.versions_expire()
+        self.assertEqual(self.v.of("Docs", "a.txt"), [])
+        self.assertEqual(os.listdir(sv.versions_root(self.root)), [])
+
+    @unittest.skipUnless(os.name == "nt", "Windows paths ignore case")
+    def test_a_path_in_another_case_is_still_in_its_shared_folder(self):
+        other = self.root.upper() if self.root != self.root.upper() else self.root.lower()
+        self.assertEqual(self.sg.share_for_path(os.path.join(other, "a.txt")), ("Docs", "a.txt"))
+
+
 class OnTheHub(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -239,6 +273,14 @@ class OnTheHub(unittest.TestCase):
         # kept as a version, not as a "(before edit)" copy in the Trash
         st, tr, _ = h.request("GET", "/api/trash")
         self.assertFalse(any(i["name"].startswith("notes (before edit") for i in tr.get("items", [])), tr)
+        # later saves in the same editing session add no versions: only the
+        # one from before the edit is kept, not every draft
+        for n in (3, 4):
+            st, obj, _ = h.post("/api/text/open", {"id": tid})
+            st, obj, _ = h.post("/api/text/save", {"id": tid, "text": f"draft {n}\n", "stamp": obj["stamp"],
+                                                   "newline": "\n", "keep_original": False})
+            self.assertEqual(st, 200, obj)
+        self.assertEqual([x["why"] for x in self.versions("notes.txt")["versions"]], ["edited"])
 
     def test_odd_requests_find_nothing(self):
         self.assertEqual(self.versions("no-such.txt")["versions"], [])
@@ -276,6 +318,79 @@ class PausedDevice(unittest.TestCase):
             self.assertEqual((st, obj), (200, {"ok": True}))
             st, obj, _ = hub.request("GET", "/api/devices")
             self.assertIsNone(next(d for d in obj["devices"] if d["id"] == dev)["paused"])
+        finally:
+            hub.stop()
+
+
+class PausedDrive(unittest.TestCase):
+    """A paused device's network drive refuses every change, moves and
+    copies included, and still reads."""
+
+    def test_moves_and_copies_are_refused_too(self):
+        import base64
+        import http.client
+        hub = Hub({"network_drive": True}, files={"Pictures/a.txt": "keep me"})
+        try:
+            hub.login()
+            st, obj, _ = hub.post("/api/drive/password")
+            self.assertEqual(st, 200, obj)
+            user, pw = obj["username"], obj["password"]
+            dev = user[len("device-"):]
+            hub.proc.kill()
+            hub.proc.wait(10)
+            os.makedirs(os.path.join(hub.home, ".secrets"), exist_ok=True)
+            with open(os.path.join(hub.home, ".secrets", "guard.json"), "w") as f:
+                json.dump({dev: {"at": int(time.time()), "count": 250, "minutes": 5, "last": "deleted"}}, f)
+            hub._spawn()
+
+            def dav(method, path, headers=None):
+                c = http.client.HTTPSConnection("127.0.0.1", hub.drive_port, context=hub.ctx(), timeout=30)
+                hd = {"Host": f"127.0.0.1:{hub.drive_port}",
+                      "Authorization": "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()}
+                hd.update(headers or {})
+                c.request(method, path, headers=hd)
+                r = c.getresponse()
+                r.read()
+                c.close()
+                return r.status
+
+            dest = lambda p: {"Destination": f"https://127.0.0.1:{hub.drive_port}{p}"}  # noqa: E731
+            self.assertEqual(dav("GET", "/Pictures/a.txt"), 200)
+            self.assertEqual(dav("MOVE", "/Pictures/a.txt", dest("/Pictures/a.txt.locked")), 403)
+            self.assertEqual(dav("COPY", "/Pictures/a.txt", dest("/Pictures/b.txt")), 403)
+            self.assertEqual(dav("PROPPATCH", "/Pictures/a.txt"), 403)
+            pics = hub.shares["Pictures"]
+            self.assertTrue(os.path.isfile(os.path.join(pics, "a.txt")))
+            self.assertFalse(os.path.exists(os.path.join(pics, "a.txt.locked")))
+            self.assertFalse(os.path.exists(os.path.join(pics, "b.txt")))
+        finally:
+            hub.stop()
+
+    def test_lots_of_renames_pause_the_device(self):
+        import base64
+        import http.client
+        files = {f"Pictures/f{i}.txt": "x" for i in range(12)}
+        hub = Hub({"network_drive": True, "guard_files": 10}, files=files)
+        try:
+            hub.login()
+            st, obj, _ = hub.post("/api/drive/password")
+            user, pw = obj["username"], obj["password"]
+            auth = "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
+            statuses = []
+            for i in range(12):
+                c = http.client.HTTPSConnection("127.0.0.1", hub.drive_port, context=hub.ctx(), timeout=30)
+                c.request("MOVE", f"/Pictures/f{i}.txt", headers={
+                    "Host": f"127.0.0.1:{hub.drive_port}", "Authorization": auth,
+                    "Destination": f"https://127.0.0.1:{hub.drive_port}/Pictures/f{i}.txt.locked"})
+                r = c.getresponse()
+                r.read()
+                c.close()
+                statuses.append(r.status)
+            self.assertEqual(statuses[:10], [201] * 10)
+            self.assertEqual(statuses[10:], [403, 403])
+            st, obj, _ = hub.request("GET", "/api/devices")
+            me = next(d for d in obj["devices"] if d["id"] == user[len("device-"):])
+            self.assertEqual(me["paused"]["last"], "renamed")
         finally:
             hub.stop()
 

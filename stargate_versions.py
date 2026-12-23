@@ -77,7 +77,7 @@ class Versions:
         except OSError:
             os.rmdir(slot)
             raise
-        rec = self.records.add({"vid": vid, "share": share, "path": rel.strip("/"), "size": st.st_size,
+        rec = self.records.add({"vid": vid, "share": share, "root": share_root, "path": rel.strip("/"), "size": st.st_size,
                                 "mtime": int(st.st_mtime), "by": by, "by_name": by_name, "why": why})
         self.trim(share_root, share, rel, per_file, to_bin)
         return rec

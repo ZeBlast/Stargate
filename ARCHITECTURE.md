@@ -108,7 +108,7 @@ How cleaning works, for Share and Purge:
 
 `stargate_versions.py`. Whatever replaces a file on the hub (`place_file`'s Replace, the editor's save, the landing zone's `check_then_place` for a network-drive save) first moves the old file into `.stargate-versions/<id>/` at the top of its shared folder: a rename on the same disk, like the Trash. `.secrets/versions.json` records which file it was, when, why and who; each file keeps `versions_per_file` and each version lasts `versions_days`, then goes to the Recycle Bin from the hourly housekeeping. Restoring moves the current file aside as a version first. If the rename can't be done (another disk, permissions), the old file goes to the Recycle Bin as before, so a Replace never loses it.
 
-The guard counts, per device, the files its network drive saves over or deletes. Past `guard_files` in `guard_minutes`, the device is paused (`.secrets/guard.json`, so it outlasts a restart): the drive refuses its writes, deletes and new files until **Allow again** (PIN). Changes made from the web page aren't counted, because a person confirms those.
+The guard counts, per device, the files its network drive saves over, renames or deletes (a MOVE counts once it succeeds; while paused, MOVE, COPY and PROPPATCH are refused along with every other change). Past `guard_files` in `guard_minutes`, the device is paused (`.secrets/guard.json`, so it outlasts a restart): the drive refuses its writes, deletes and new files until **Allow again** (PIN). Changes made from the web page aren't counted, because a person confirms those.
 
 ## Device certificates (mutual TLS)
 

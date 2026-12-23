@@ -88,6 +88,36 @@ class KeepAwakeUnit(unittest.TestCase):
         ka.want("transfers")  # no exception
         self.assertFalse(ka.status()["active"])
 
+    def test_a_refusing_os_is_asked_again_later_and_named_once(self):
+        tries = []
+
+        class Refuses(FakeBackend):
+            def start(self):
+                tries.append(1)
+                raise OSError("polkit said no")
+        t = [0.0]
+        ka = stargate_power.KeepAwake(backend=Refuses(), enabled=True, clock=lambda: t[0])
+        import io
+        import contextlib
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ka.want("transfers")
+            for t[0] in range(5, 60, 5):  # the hub ticks every 5 seconds
+                ka.tick()
+            self.assertEqual(len(tries), 1, "waits a minute before trying again")
+            t[0] = 60
+            ka.tick()
+            self.assertEqual(len(tries), 2)
+            t[0] = 150
+            ka.tick()
+            self.assertEqual(len(tries), 2, "then waits two minutes")
+            t[0] = 180
+            ka.tick()
+            self.assertEqual(len(tries), 3)
+        self.assertEqual(out.getvalue().count("polkit said no"), 1, out.getvalue())
+        ka.set_enabled(True)  # turning it on again tries at once
+        self.assertEqual(len(tries), 4)
+
     def test_no_backend(self):
         ka = stargate_power.KeepAwake(backend=None, enabled=True)
         ka.backend = None
@@ -144,6 +174,13 @@ class KeepAwakeHub(unittest.TestCase):
         st, obj, _ = self.hub.post("/api/local/settings", {"keep_awake": False})
         self.assertFalse(obj["keep_awake"])
         self.assertFalse(obj["keep_awake_now"]["active"])
+
+    def test_send_to_off_windows_is_a_plain_refusal(self):
+        if os.name == "nt":
+            self.skipTest("Windows has the Send to menu")
+        st, obj, _ = self.hub.post("/api/local/settings", {"sendto": True})
+        self.assertEqual(st, 400, obj)
+        self.assertIn("only on Windows", obj.get("error", ""))
 
 
 if __name__ == "__main__":

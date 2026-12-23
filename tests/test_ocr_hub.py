@@ -103,7 +103,9 @@ class Reading(unittest.TestCase):
         st, obj, _ = self.hub.post("/api/local/settings", {"ocr": False})
         self.assertEqual(st, 200, obj)
         self.assertEqual(obj["ocr"]["state"], "off")
-        self.assertEqual(names(self.hub, "hardware") | names(self.hub, "QX7R2P") | names(self.hub, "Oak Avenue"), set())
+        # the words go once the reader has stopped (a batch finishing can't put any back)
+        self.assertTrue(wait_for(lambda: names(self.hub, "hardware") | names(self.hub, "QX7R2P")
+                                 | names(self.hub, "Oak Avenue") == set(), timeout=30))
         self.assertTrue(wait_for(lambda: not os.path.exists(os.path.join(self.hub.home, ".cache", "ocr")), timeout=30))
         self.assertIn("receipt.png", names(self.hub, "receipt"), "names are still found")
 
