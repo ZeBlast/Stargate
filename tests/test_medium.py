@@ -118,7 +118,8 @@ class HubMedium(unittest.TestCase):
         self.assertEqual(blobs(os.path.join(self.hub.home, ".cache", "thumbs")), thumbs, "thumbnails stay")
         # made again, then the setting goes off: the copies go and none are made
         self.preview(ids["a.jpg"])
-        self.assertTrue(blobs(self.medium))
+        self.assertTrue(wait_for(lambda: blobs(self.medium), timeout=30),  # saved just after it's served
+                        (self.hub.request("GET", "/api/storage")[1].get("devices"), self.hub.read_log()[-3000:]))
         st, obj, _ = self.hub.post("/api/local/settings", {"keep_medium": False})
         self.assertEqual(st, 200, obj)
         self.assertFalse(obj["keep_medium"])

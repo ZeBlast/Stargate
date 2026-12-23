@@ -1,0 +1,94 @@
+# Builds Stargate's copy of iroh's Python library (the "iroh" package) and
+# iroh's relay program (iroh-relay 1.7.0, unchanged, for Relay for friends),
+# with one change: EndpointBuilder.relay_trust_roots(), so a hub can trust a
+# friend's relay certificate instead of the public web's certificate
+# authorities. Source: iroh-ffi v2.0.0 from github.com/n0-computer/iroh-ffi,
+# pinned by commit, plus tools/iroh_build/relay-trust-roots.patch.
+# Runs only when started by hand or when the patch or this file changes.
+# The built files are kept as this run's artifacts; nothing is published.
+name: iroh library
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - tools/iroh_build/**
+      - .github/workflows/iroh-library.yml
+
+permissions:
+  contents: read
+
+env:
+  IROH_FFI_COMMIT: ea9c213ac66d898a4c650c8ae6194ad2a6ed8ccb
+  MATURIN_VERSION: "1.17.0"
+
+jobs:
+  wheel:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows x64, os: windows-latest, target: x86_64-pc-windows-msvc, args: "" }
+          - { name: macOS Apple silicon, os: macos-latest, target: aarch64-apple-darwin, args: "" }
+          - { name: macOS Intel, os: macos-latest, target: x86_64-apple-darwin, args: "" }
+          - { name: Linux x64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, args: "--manylinux 2_28", container: "quay.io/pypa/manylinux_2_28_x86_64" }
+          - { name: Linux arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, args: "--manylinux 2_28", container: "quay.io/pypa/manylinux_2_28_aarch64" }
+    steps:
+      # This repository uses SHA-256 object IDs, which actions/checkout can't fetch.
+      - name: Check out Stargate (for the patch)
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+          git init -q --object-format=sha256 sg
+          cd sg
+          git fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Get iroh-ffi at the pinned commit
+        shell: bash
+        run: |
+          git init -q ffi
+          cd ffi
+          git fetch -q --depth 1 https://github.com/n0-computer/iroh-ffi.git "$IROH_FFI_COMMIT"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$IROH_FFI_COMMIT"
+          git apply ../sg/tools/iroh_build/relay-trust-roots.patch
+      # Homebrew's Python on the Mac runners refuses pip installs, so use
+      # GitHub's own Python there and on Windows (the Linux containers have theirs).
+      - uses: actions/setup-python@v5
+        if: matrix.container == ''
+        with:
+          python-version: "3.12"
+      - name: Rust
+        shell: bash
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Build
+        shell: bash
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup target add ${{ matrix.target }}
+          PY=python
+          [ -x /opt/python/cp312-cp312/bin/python ] && PY=/opt/python/cp312-cp312/bin/python
+          $PY -m pip install "maturin==$MATURIN_VERSION"
+          cd ffi
+          $PY -m maturin build --release --locked --target ${{ matrix.target }} ${{ matrix.args }} --out ../dist
+      - name: Build the relay program (iroh-relay, for Relay for friends)
+        shell: bash
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo install iroh-relay --version 1.7.0 --features server --locked --target ${{ matrix.target }} --root relay
+          cp relay/bin/iroh-relay* dist/
+      - name: Fingerprints
+        shell: bash
+        run: cd dist && (sha256sum * 2>/dev/null || shasum -a 256 *) | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iroh-${{ matrix.target }}
+          path: dist/*

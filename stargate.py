@@ -55,6 +55,7 @@ import urllib.parse
 from stargate_link import LinkAgent, LinkBroker, LinkError, LinkOffline
 import stargate_search
 import stargate_smart
+import stargate_ocr
 import stargate_clip
 import stargate_view
 import stargate_cloud
@@ -63,6 +64,8 @@ import stargate_storage as storage
 import stargate_secure
 import stargate_activity
 import stargate_trash
+import stargate_versions
+import stargate_places
 import stargate_zip
 import stargate_collections
 import stargate_rotate
@@ -79,6 +82,12 @@ import stargate_control
 import stargate_queue
 import stargate_health
 import stargate_autobackup
+import stargate_power
+import stargate_guests  # guest and drop links: records and the /g/ routes
+import stargate_friends  # friend hubs: sending files and folders to someone else's Stargate
+from stargate_guests import (DROP_MAX_FILES, DROP_SIZES, GUEST_CHOICES, MAX_GUESTS, drop_held, drop_hold_dir,
+                             drop_public, drop_release, guest_allows, guest_claim, guest_expiry, guest_keep, guest_ok,
+                             guest_spent, guest_target, guest_update, guests_all, guests_live, revoke_guest)  # noqa: F401
 import stargate_live
 import stargate_incoming
 from stargate_opening import OPENING, Tracked
@@ -255,6 +264,26 @@ def default_config():
         # "trash" (Recycle Bin, the default) or "delete".
         "offload_rules": [],
         "originals": {},
+        # Keep awake (see docs/guide.md): while transfers, wormholes or an automatic
+        # backup are running or waiting for tonight, ask the PC not to go to sleep by
+        # itself. Off until you turn it on under This computer.
+        "keep_awake": False,
+        # Versions (see docs/guide.md): a file replaced or saved over on the hub is
+        # kept as an older version for versions_days, at most versions_per_file
+        # per file. The guard pauses a device whose network drive saves over or
+        # deletes guard_files files in guard_minutes.
+        # Places (see docs/guide.md): where each photo was taken, named on the hub
+        # from Stargate's own list of towns. Off until you turn it on.
+        "places": False,
+        # Text in photos and scans (see docs/guide.md): search finds the words in
+        # photos and screenshots, read on this PC. Off until you turn it on.
+        "ocr": False,
+        "versions": True,
+        "versions_days": stargate_versions.DEFAULT_DAYS,
+        "versions_per_file": stargate_versions.DEFAULT_PER_FILE,
+        "guard": True,
+        "guard_files": stargate_versions.GUARD_FILES,
+        "guard_minutes": stargate_versions.GUARD_MINUTES,
     }
 
 
@@ -994,6 +1023,8 @@ CA_FP = None      # sha256 of the hub's CA certificate, for link codes
 CLIP = None       # the shared clipboard (stargate_clip.Clipboard), memory only
 ACTIVITY = None   # the local activity log (stargate_activity.Activity), made on first use
 TRASH = None      # what's in Stargate's Trash (stargate_trash.Records), T2
+VERSIONS = None   # older versions of replaced files (stargate_versions.Versions)
+GUARD = None      # pauses a device that changes lots of files over the drive (stargate_versions.Guard)
 COLL = None       # favourites and albums (stargate_collections.Collections), T6
 SCRUB = None      # integrity scrub results (stargate_scrub.Report), T8
 SCRUB_REFUSED = {}  # linked computer -> when to ask it again, after it said it doesn't do the scrub
@@ -2630,12 +2661,15 @@ STEPUP_PATHS = {
     "/api/pair/new", "/api/devices/revoke", "/api/devices/rename", "/api/devices/role", "/api/devices/clip",
     "/api/access",  # folder access per device
     "/api/activity", "/api/activity/clear", "/api/trash/purge", "/api/trash/empty", "/api/guests/new",
+    "/api/guests/drop",  # accepting files a visitor sent
+    # Friend hubs: turning it on, the relay, friend codes, adding or removing a friend, accepting what one sent
+    "/api/friends/settings", "/api/friends/code", "/api/friends/add", "/api/friends/remove", "/api/friends/answer",
     "/api/offload/ack", "/api/links/new", "/api/links/remove",
     "/api/remote/new", "/api/remote/approve", "/api/remote/remove",
     "/api/drive/password", "/api/landing/release", "/api/handover/approve", "/api/offload/originals",
     "/api/cloud/enable", "/api/cloud/client", "/api/cloud/signin", "/api/cloud/folders",
     "/api/security", "/api/links/device", "/api/drives/save", "/api/drives/forget", "/api/pipelines/ack",
-    "/api/cache/cap",
+    "/api/cache/cap", "/api/guard/resume",
     # The encryption key for Drive folders
     "/api/cloud/vault-create", "/api/cloud/vault-password", "/api/cloud/vault-unlock", "/api/cloud/vault-rotate",
     "/api/cloud/vault-restore", "/api/cloud/encrypt", "/api/cloud/vault-show",
@@ -2650,12 +2684,12 @@ STEPUP_PATHS = {
 # server, whatever the page shows. GETs are reads, except these:
 VIEW_DENY_GET = ("/api/devices", "/api/access", "/api/landing", "/api/drive", "/api/cloud", "/api/offload", "/api/activity",
                  "/api/clip", "/api/links", "/api/trash", "/api/guests", "/api/remote", "/api/pair/state",
-                 "/api/proton", "/api/health", "/api/autobackup", "/api/recovery")
+                 "/api/proton", "/api/health", "/api/autobackup", "/api/recovery", "/api/friends")
 # ...and these POSTs are reads too (or about the device itself).
 VIEW_OK_POST = {"/api/logout", "/api/stepup", "/api/cert/new", "/api/cert/csr", "/api/list", "/api/thumbs", "/api/search",
                 "/api/meta", "/api/presence", "/api/storage/folder", "/api/inbox/done", "/api/zip",
                 "/api/check/hash", "/api/albums/get", "/api/view/done", "/api/view/alive", "/api/cache/browser",
-                "/api/live/watch"}
+                "/api/live/watch", "/api/versions"}
 
 
 def view_allowed(method, path):
@@ -2897,15 +2931,6 @@ def list_entries(share, rel):
     return entries
 
 
-# ================================================================ guest links
-# A guest link opens one folder (or one album) for a visitor's phone,
-# read-only, until it expires: not a paired device, no PIN, nothing else on
-# the hub. The link carries a random secret after "#", so it never reaches
-# a server log; the guest page swaps it for a cookie that only /g/ sees.
-GUEST_CHOICES = {"1h": "1 hour", "tonight": "until tonight", "24h": "24 hours"}
-MAX_GUESTS = 50
-
-
 # Codes used in the last 10 minutes, so the docking page can show
 # which device just docked. In memory only.
 DOCKED = {}
@@ -2916,107 +2941,6 @@ def dock_note(pid, name, role):
     for k in [k for k, v in DOCKED.items() if now - v["at"] > 600]:
         DOCKED.pop(k, None)
     DOCKED[pid] = {"name": name, "role": role, "at": now}
-
-
-def guest_expiry(choice, now=None):
-    now = now or time.time()
-    if choice == "1h":
-        return now + 3600
-    if choice == "24h":
-        return now + 86400
-    if choice == "tonight":
-        lt = time.localtime(now)
-        end = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 23, 59, 59, 0, 0, -1))
-        return max(end, now + 3600)  # made after 11 pm, "tonight" still gives an hour
-    raise PathError("Choose how long the link works")
-
-
-def guests_all():
-    STATE.reload()
-    return dict(STATE.data.get("guests") or {})
-
-
-def guests_live():
-    now = time.time()
-    return {g: v for g, v in guests_all().items() if v.get("exp", 0) > now}
-
-
-def guest_update(gid, rec=None, drop=False, **fields):
-    """Add (rec), change (fields) or remove (drop) a guest link; expired
-    ones are cleared out on the way."""
-    with STATE.lock:
-        STATE.reload(force=True)
-        now = time.time()
-        g = {k: v for k, v in (STATE.data.get("guests") or {}).items() if v.get("exp", 0) > now}
-        if rec is not None:
-            g[gid] = rec
-        elif drop:
-            found = g.pop(gid, None) is not None
-        elif gid in g:
-            g[gid].update(fields)
-        STATE.data["guests"] = g
-        STATE.save()
-        return found if drop else True
-
-
-def revoke_guest(gid, by=None):
-    v = guests_all().get(gid)
-    if guest_update(gid, drop=True) and v:
-        LIVE.close_owner(("guest", gid))
-        log_event(by, "guest.revoked", v.get("label", ""), id=gid)
-        return True
-    return False
-
-
-def guest_claim(gid):
-    """A one-time link is opened by one browser only. True if this
-    call is the one that claimed it."""
-    with STATE.lock:
-        STATE.reload(force=True)
-        v = (STATE.data.get("guests") or {}).get(gid)
-        if not v or v.get("claimed"):
-            return False
-        v["claimed"] = int(time.time())
-        STATE.save()
-        return True
-
-
-def guest_spent(gid, what):
-    """A one-time link's download finished: it stops working."""
-    v = guests_all().get(gid)
-    if v and v.get("once") and guest_update(gid, drop=True):
-        log_event("guest:" + gid, "guest.spent", v.get("label", ""), what=what)
-
-
-def guest_ok(gid):
-    v = guests_all().get(gid)
-    return bool(v) and v.get("exp", 0) > time.time()
-
-
-def guest_allows(v, share, rel):
-    """Is (share, rel) inside what this guest link opens?"""
-    sc = v.get("scope") or {}
-    if any(p in ("", ".", "..") or p.startswith(".") for p in rel.split("/")) and rel:
-        return False
-    if "album" in sc:
-        a = COLL.album(sc["album"])
-        return bool(a) and any((r.get("share"), r.get("path")) == (share, rel) for r in a["items"])
-    base = sc.get("path", "")
-    if sc.get("file"):  # a one-time link to one file opens that file only
-        return share == sc.get("share") and rel == base
-    return share == sc.get("share") and (not base or rel == base or rel.startswith(base + "/"))
-
-
-def guest_target(v):
-    sc = v.get("scope") or {}
-    if "album" in sc:
-        a = COLL.album(sc["album"])
-        return {"kind": "album", "name": (a or {}).get("name") or "Deleted album"}
-    ls = link_share(sc.get("share", ""))
-    folder = sc.get("path", "").rsplit("/", 1)[-1] or (ls[1] if ls else sc.get("share"))
-    if sc.get("file"):
-        return {"kind": "file", "name": folder, "share": ls[1] if ls else sc.get("share"), "path": sc.get("path", "")}
-    return {"kind": "folder", "name": folder, "share": ls[1] if ls else sc.get("share"), "path": sc.get("path", "")}
 
 
 def zip_plan(items):
@@ -3100,6 +3024,118 @@ def zip_entries(plan):
         yield arc, size, 0, opener
 
 
+def _cfg_int(key, default, low=1):
+    try:
+        return max(low, int(CFG.get(key) or default))
+    except (TypeError, ValueError):
+        return default
+
+
+def places_on():
+    """Places: where each photo was taken, kept in the hub's index. Off by default."""
+    return IS_HUB and bool(CFG.get("places"))
+
+
+def versions_on():
+    return bool(VERSIONS) and CFG.get("versions", True) is not False
+
+
+def share_for_path(full):
+    """(share, rel) of a path inside one of this PC's shared folders, or None."""
+    real = os.path.realpath(full)
+    best = None
+    for share, root in CFG["_shares"].items():
+        root = os.path.realpath(root)
+        if real.startswith(root + os.sep) and (best is None or len(root) > len(best[2])):
+            best = (share, os.path.relpath(real, root).replace(os.sep, "/"), root)
+    return (best[0], best[1]) if best else None
+
+
+def keep_version(full, by=None, why="replaced"):
+    """Move a file that's about to be replaced aside as an older version.
+    True if it was; False (and the file untouched) if versions are off,
+    it's not in a shared folder, or it couldn't be moved."""
+    if not versions_on() or os.path.islink(full) or not os.path.isfile(full) or os.path.getsize(full) == 0:
+        return False
+    where = share_for_path(full)
+    if not where:
+        return False
+    share, rel = where
+    by_name = (STATE.devices().get(by) or {}).get("name") if by else None
+    try:
+        VERSIONS.keep(os.path.realpath(CFG["_shares"][share]), share, rel, full, by=by, by_name=by_name, why=why,
+                      per_file=_cfg_int("versions_per_file", stargate_versions.DEFAULT_PER_FILE),
+                      to_bin=send2trash if HAVE_TRASH else None)
+    except OSError as e:
+        print(f"  ! Couldn't keep the older version of {os.path.basename(full)}: {e}")
+        return False
+    drop_medium(full)
+    return True
+
+
+def replace_fn(by=None):
+    """What place_file does with the file a Replace overwrites: kept as an
+    older version when it can be, otherwise the Recycle Bin."""
+    def gone(target):
+        if keep_version(target, by=by, why="replaced"):
+            return
+        if not HAVE_TRASH:
+            raise OSError("no Recycle Bin")
+        send2trash(target)
+    return gone if (versions_on() or HAVE_TRASH) else None
+
+
+def drive_user_dev(user):
+    return user[len("device-"):] if (user or "").startswith("device-") else None
+
+
+def guard_note(dev, what):
+    """A file saved over or deleted over the network drive by dev."""
+    if not GUARD or CFG.get("guard", True) is False or not dev:
+        return
+    GUARD.set_limits(_cfg_int("guard_files", stargate_versions.GUARD_FILES, low=10),
+                     _cfg_int("guard_minutes", stargate_versions.GUARD_MINUTES))
+    if GUARD.note(dev, what):
+        info = GUARD.all().get(dev) or {}
+        name = (STATE.devices().get(dev) or {}).get("name") or "A device"
+        log_event(None, "guard.paused", name, id=dev, files=info.get("count"))
+        print(f"  ! {name} changed or deleted {info.get('count')} files over the network drive in "
+              f"{info.get('minutes')} minutes: its drive is paused until you allow it again.")
+        _HEALTH["t"] = 0
+
+
+def guard_blocked(user):
+    """The message a paused device's drive gets for any change, or None."""
+    dev = drive_user_dev(user)
+    if not GUARD or not dev or not GUARD.is_paused(dev):
+        return None
+    return ("Paused by Stargate: this device changed or deleted a lot of files in a few minutes. "
+            "Check it, then allow it again on the hub (Devices).")
+
+
+def drive_before_replace(final, from_dev):
+    """A save over the network drive is about to replace a file."""
+    keep_version(final, by=from_dev, why="drive")
+    guard_note(from_dev, "saved over")
+
+
+def versions_expire():
+    """Versions older than versions_days move on to the computer's own Recycle Bin."""
+    if not VERSIONS:
+        return
+    for r in VERSIONS.expired(_cfg_int("versions_days", stargate_versions.DEFAULT_DAYS)):
+        # A folder no longer shared: its versions still move on, from where
+        # they were kept; with nowhere to find them, the record goes.
+        root = CFG["_shares"].get(r.get("share")) or r.get("root")
+        if not root:
+            VERSIONS.records.drop(r["id"])
+            continue
+        try:
+            VERSIONS.purge(os.path.realpath(root), r, to_bin=send2trash if HAVE_TRASH else None)
+        except Exception as e:  # noqa: BLE001 - keep the record, try again later
+            print(f"  ! Versions: couldn't move an old version on: {e}")
+
+
 def trash_days():
     try:
         return max(1, int(CFG.get("trash_days") or stargate_trash.DEFAULT_DAYS))
@@ -3152,7 +3188,7 @@ def maintenance():
     Recycle Bin."""
     while True:
         time.sleep(60)
-        for job in (trash_expire, storage_sample, renew_server_cert):
+        for job in (trash_expire, versions_expire, storage_sample, renew_server_cert):
             try:
                 job()
             except Exception as e:  # noqa: BLE001 - housekeeping must never stop the hub
@@ -3272,9 +3308,10 @@ def drive_trash(full, user):
     for share, root in CFG["_shares"].items():
         root = os.path.realpath(root)
         if real.startswith(root + os.sep):
-            dev = user[len("device-"):] if (user or "").startswith("device-") else None
+            dev = drive_user_dev(user)
             hub_trash(share, os.path.relpath(real, root).replace(os.sep, "/"), dev)
             INDEX.mark_dirty("hub")
+            guard_note(dev, "deleted")
             return True
     return False
 
@@ -3742,7 +3779,7 @@ def cmd_remote(args):
         print(f"  removed {x['id']} {x.get('name', '')}: certificate {x['cert']}, tailnet node {x.get('overlay')}")
 
 
-class Handler(http.server.BaseHTTPRequestHandler):
+class Handler(stargate_guests.GuestRoutes, stargate_friends.FriendRoutes, http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def send_response(self, code, message=None):
@@ -3920,6 +3957,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.close_connection = True
                 return self.error_json(421, "Unknown host name")
             path, q = self.parsed()
+            if path == "/share-in" and method == "POST":
+                # The share sheet, when the page's service worker isn't running
+                # yet: nothing is read or kept; the page says to try again.
+                self.drain()
+                self.close_connection = True
+                self.send_response(303)
+                self.send_header("Location", "/#/share")
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return None
             if method in ("POST", "PUT") and not self.same_origin_write():
                 self.drain()
                 return self.error_json(403, "Blocked cross-site request")
@@ -3956,6 +4004,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path.startswith("/api/clip") and self.app_auth():
                 self.dev_id = None
                 return self.clip_route(path, method, "This computer's app", "app")
+            if path == "/api/app/send" and method == "POST" and self.app_auth():
+                # stargate.py --send (or Send to > Stargate) on the hub PC itself
+                self.dev_id = None
+                return self.receive_sent("hub", CFG.get("name") or HOSTNAME)
             if path == "/api/app/signin" and method == "POST" and self.app_auth():
                 # The launcher opens this computer's browser signed in.
                 page = str(self.read_json().get("page") or "")
@@ -4088,6 +4140,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.api_trash_action(path.rsplit("/", 1)[1])
             if path == "/api/rename" and method == "POST":
                 return self.api_rename()
+            if path == "/api/versions" and method == "POST":
+                return self.api_versions()
+            if path == "/api/versions/restore" and method == "POST":
+                return self.api_versions_restore()
+            if path == "/api/versions/file" and method in ("GET", "HEAD"):
+                return self.api_versions_file(q, head=method == "HEAD")
+            if path == "/api/guard/resume" and method == "POST":
+                return self.api_guard_resume()
             if path == "/api/rotate" and method == "POST":
                 return self.api_rotate()
             if path == "/api/scrub" and method == "GET":
@@ -4117,6 +4177,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.api_storage_folder()
             if path == "/api/storage/limit" and method == "POST":
                 return self.api_storage_limit()
+            if path == "/api/storage/copies" and method == "GET":
+                return self.send_json(copies_report())
             if path == "/api/storage/refresh" and method == "POST":
                 return self.api_storage_refresh()
             if path == "/api/handover/approve" and method == "POST":
@@ -4159,6 +4221,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.api_offload(path.rsplit("/", 1)[1])
             if path == "/api/search" and method == "POST":
                 return self.api_search()
+            if path == "/api/memories" and method == "GET":
+                return self.api_memories()
+            if path == "/api/places" and method == "GET":
+                return self.api_places()
             if path == "/api/timeline" and method == "POST":
                 return self.api_timeline()
             if path == "/api/meta" and method == "POST":
@@ -4232,9 +4298,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.api_guests()
             if path == "/api/guests/new" and method == "POST":
                 return self.api_guest_new()
+            if path == "/api/guests/drop" and method == "POST":
+                return self.api_guest_drop()
             if path == "/api/guests/revoke" and method == "POST":
                 gid = str(self.read_json().get("id", ""))
                 return self.send_json({"ok": revoke_guest(gid, self.dev_id)})
+            if path == "/api/friends" and method == "GET":
+                return self.api_friends()
+            if path.startswith("/api/friends/") and method == "POST":
+                fn = {"settings": self.api_friends_settings, "code": self.api_friends_code, "add": self.api_friends_add,
+                      "remove": self.api_friends_remove, "send": self.api_friends_send, "answer": self.api_friends_answer,
+                      "cancel": self.api_friends_cancel}.get(path[len("/api/friends/"):])
+                if fn:
+                    return fn()
             self.drain()
             self.error_json(404, "Not found")
         except CloudConfirm as e:
@@ -4611,7 +4687,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                  "cert": ({"expires": v["certs"][-1].get("exp"), "seen": v.get("cert_seen")} if v.get("certs") else None),
                  "signed_in_until": int(min(v.get("last_seen", 0) + SESSION_IDLE, v.get("tok_at", time.time()) + SESSION_MAX)),
                  "host": v.get("host"), "on": host_label(v.get("host")),
-                 "rules": len(v.get("access") or {})}
+                 "rules": len(v.get("access") or {}),
+                 "paused": (GUARD.all().get(k) if GUARD else None)}
                 for k, v in STATE.devices().items()]
         devs.sort(key=lambda d: -d["last_seen"])
         self.send_json({"devices": devs, "summary": device_summary(devs)})
@@ -4629,6 +4706,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         for lid in phone_links(dev):  # a removed phone stops sharing its folders too
             unlink_local(lid, self.dev_id)
         STEPUP.drop(dev)
+        if GUARD:
+            GUARD.forget(dev)
         if P12:
             P12.drop(dev)
         close_cert_connections(fps)  # its certificate stops working this second
@@ -4896,7 +4975,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             shutil.move(staged, tmp)  # the landing zone can be on another disk
         finally:
             shutil.rmtree(os.path.dirname(staged), ignore_errors=True)
-        if data.get("keep_original"):
+        # The version before the edit (the first save of an editing session):
+        # kept with the file's other versions (Info › Versions), or else
+        # copied to the Trash as before. Later saves keep no drafts.
+        kept = bool(data.get("keep_original")) and share != PC_SHARE and keep_version(full, by=self.dev_id, why="edited")
+        if data.get("keep_original") and not kept:
             try:
                 st = os.stat(full)
                 if share == PC_SHARE:
@@ -4995,6 +5078,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "access": device_rules(self.dev_id),  # this device's own folder rules, if any
             "away": CFG.get("_away"),
             "remote_channel": bool(channel_cfg()),
+            "friends": stargate_friends.enabled() and self.role != "view",
             "search": SEARCH.status() if SEARCH else None,
             "upload_share": CFG.get("upload_share") if CFG.get("upload_share") in CFG["_shares"] else None,
             "peers": CFG.get("_peers", []),
@@ -5505,7 +5589,80 @@ class Handler(http.server.BaseHTTPRequestHandler):
         DIRSIZE.invalidate(os.path.dirname(full))
         rel = str(data.get("path", "")).strip("/")
         COLL.moved((share, rel), (share, "/".join(p for p in (rel.rpartition("/")[0], name) if p)))
+        # A rename right after starring can beat the background fingerprint
+        # (it looked for the old name): ask again at the new one.
+        fingerprint_refs(COLL.unhashed(share, "/".join(p for p in (rel.rpartition("/")[0], name) if p)))
+        if VERSIONS:
+            VERSIONS.follow(share, rel, "/".join(p for p in (rel.rpartition("/")[0], name) if p))
         self.send_json({"ok": True, "name": name})
+
+    # older versions of a file -------------------------------------------
+    def _version_target(self, data):
+        share, rel = self.share_of(data.get("share")), str(data.get("path", "")).strip("/")
+        if not rel or link_share(share) or share == PC_SHARE or not VERSIONS:
+            return share, rel, None
+        if not can_see(share, rel):
+            raise FileNotFoundError
+        return share, rel, resolve(share, rel)
+
+    def api_versions(self):
+        """A file's older versions (on the hub), newest first."""
+        data = self.read_json()
+        share, rel, full = self._version_target(data)
+        if full is None:
+            return self.send_json({"versions": [], "on": versions_on()})
+        names = {k: v.get("name") for k, v in STATE.devices().items()}
+        out = [{"id": r["id"], "at": r.get("at"), "size": r.get("size"), "mtime": r.get("mtime"), "why": r.get("why"),
+                "by": names.get(r.get("by")) or r.get("by_name")} for r in VERSIONS.of(share, rel)]
+        self.send_json({"versions": out, "on": versions_on(),
+                        "days": _cfg_int("versions_days", stargate_versions.DEFAULT_DAYS)})
+
+    def api_versions_restore(self):
+        """Put an older version back. What's there now becomes a version too."""
+        data = self.read_json()
+        need_write(self.share_of(data.get("share")))
+        share, rel, full = self._version_target(data)
+        rec = VERSIONS.get(str(data.get("version", ""))) if full is not None else None
+        if not rec or rec.get("share") != share or rec.get("path") != rel:
+            raise PathError("That version isn't there any more.")
+        root = os.path.realpath(CFG["_shares"][share])
+        try:
+            VERSIONS.restore(root, rec, full, by=self.dev_id, by_name=(STATE.devices().get(self.dev_id) or {}).get("name"),
+                             per_file=_cfg_int("versions_per_file", stargate_versions.DEFAULT_PER_FILE),
+                             to_bin=send2trash if HAVE_TRASH else None)
+        except FileNotFoundError:
+            VERSIONS.records.drop(rec["id"])
+            raise PathError("That version isn't there any more.") from None
+        get_hashes().forget(full)
+        drop_medium(full)
+        DIRSIZE.invalidate(os.path.dirname(full))
+        INDEX.mark_dirty("hub")
+        log_event(self.dev_id, "file.version_restored", "/".join(x for x in (share, rel) if x))
+        self.send_json({"ok": True, "id": HANDLES.get_id(share, rel)})
+
+    def api_versions_file(self, q, head=False):
+        """Download an older version, to compare it with the file as it is."""
+        rec = VERSIONS.get(str((q.get("v") or [""])[0])) if VERSIONS else None
+        if not rec or rec.get("share") not in CFG["_shares"]:
+            raise FileNotFoundError
+        share, rel = rec["share"], rec["path"]
+        if not can_see(share, rel):
+            raise FileNotFoundError
+        resolve(share, rel.rpartition("/")[0])  # the folder's rules for this device
+        _, src = VERSIONS.file_of(os.path.realpath(CFG["_shares"][share]), rec)
+        base, ext = os.path.splitext(rel.rpartition("/")[2])
+        name = f"{base} (version {time.strftime('%Y-%m-%d %H.%M', time.localtime(rec.get('at') or 0))}){ext}"
+        self.send_file(src, mimetypes.guess_type(name)[0] or "application/octet-stream", download=True, head=head, name=name)
+
+    def api_guard_resume(self):
+        """Let a device paused for changing lots of files change files again (PIN)."""
+        data = self.read_json()
+        dev = str(data.get("dev", ""))
+        ok = bool(GUARD) and GUARD.resume(dev)
+        if ok:
+            log_event(self.dev_id, "guard.resumed", (STATE.devices().get(dev) or {}).get("name", ""), id=dev)
+            _HEALTH["t"] = 0
+        self.send_json({"ok": ok})
 
     def api_rotate(self):
         """Rotate a photo left or right, written back to the file on the
@@ -5828,7 +5985,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     @staticmethod
     def public_job(j):
-        return {k: v for k, v in j.items() if k not in ("items", "done", "policies", "cancel", "pause", "pkeys")}
+        out = {k: v for k, v in j.items() if k not in ("items", "done", "policies", "cancel", "pause", "pkeys", "fp_ids")}
+        out["verified"] = job_verified(j)
+        return out
 
     def api_jobs(self):
         jobs = [self.public_job(j) for j in JOBS.list()]
@@ -6255,6 +6414,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # The Stargate app on a linked computer syncing its clipboard.
             name = LINKS.name_of(lid)
             return self.clip_route("/api/clip" if path == "/link/clip" else "/api/clip/put", method, name, "link:" + lid)
+        if path == "/link/send":
+            # stargate.py --send (or Send to > Stargate) on a linked computer
+            if channel:
+                self.drain()
+                return self.error_json(403, "A remote computer can't send files to the hub this way")
+            return self.receive_sent(lid, LINKS.name_of(lid))
         if path == "/link/client-certs":
             # Away mode: which device certificates this laptop should accept.
             self.drain()
@@ -6330,6 +6495,52 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.drain()
         return self.error_json(404, "Not found")
 
+    def receive_sent(self, from_id, from_name):
+        """One file from `stargate.py --send` (the body is the file). Like any
+        arrival it goes through the landing zone's virus check, into
+        <upload folder>/From <computer>/<the folders it was in>."""
+        n = int(self.headers.get("Content-Length") or 0)
+        name = safe_filename(urllib.parse.unquote(self.headers.get("X-Name") or ""))
+        sub = [safe_filename(urllib.parse.unquote(x)) for x in (self.headers.get("X-Path") or "").split("/") if x][:20]
+        want = (self.headers.get("X-Sha256") or "").lower()
+        up = CFG.get("upload_share")
+        if not up or up not in (CFG.get("_shares") or {}) or up in (CFG.get("_readonly") or ()) or LANDING is None:
+            self.drain()
+            return self.error_json(409, "The hub's upload folder isn't available")
+        if n <= 0:
+            self.drain()
+            return self.error_json(400, "That file is empty")
+        folder = "/".join(["From " + safe_filename(from_name or "a computer")] + sub)
+        try:
+            space_check(up, folder, n)
+        except NoSpace as e:
+            self.drain()
+            self.close_connection = True
+            return self.error_json(507, str(e))
+        item_id, slot = LANDING.new_slot(name)
+        h, left = hashlib.sha256(), n
+        try:
+            with open(slot, "wb") as f:
+                while left > 0:
+                    chunk = self.rfile.read(min(CHUNK, left))
+                    if not chunk:
+                        raise ConnectionResetError
+                    f.write(chunk)
+                    h.update(chunk)
+                    left -= len(chunk)
+            if want and h.hexdigest() != want:
+                raise Damaged("it changed on the way")
+        except Damaged as e:
+            shutil.rmtree(os.path.dirname(slot), ignore_errors=True)
+            return self.error_json(400, f"Not sent: {e}. Try again.")
+        except BaseException:
+            self.close_connection = True
+            shutil.rmtree(os.path.dirname(slot), ignore_errors=True)
+            raise
+        LANDING.submit(item_id, name, {"share": up, "path": folder}, from_dev=from_id, sha256=h.hexdigest(), kind="send")
+        log_event(from_id, "send.received", name, bytes=n)
+        return self.send_json({"ok": True, "id": item_id, "name": name, "folder": f"{up}/{folder}"})
+
     def api_link_new(self):
         self.drain()
         link_code = make_link_code(LINKS.new_code(), CFG["_port"])
@@ -6338,7 +6549,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # landing zone ------------------------------------------------------
     def api_landing(self):
-        devs = STATE.devices()
+        devs = dict(STATE.devices())
+        for gid, g in guests_all().items():  # files a visitor sent through a drop link
+            if "drop" in g:
+                devs["guest:" + gid] = {"name": f"Visitor ({g.get('label') or 'drop link'})"}
+        if LINKS:
+            for lid in LINKS.links():
+                devs.setdefault(lid, {"name": LINKS.name_of(lid)})
+        devs.setdefault("hub", {"name": CFG.get("name") or "This PC"})
         def where(d):
             if d["share"].startswith("@inbox:"):
                 dev = devs.get(d["share"][7:])
@@ -6522,6 +6740,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "cache": viewcache().sizes() if dev == "hub" else rep.get("cache"),
                 "saved": inbox_bytes() if dev == "hub" else None,
                 **({"smart": SMART.usage()} if dev == "hub" and SMART else {}),
+                **({"ocr": OCR.usage()} if dev == "hub" and OCR else {}),
             })
         for d in out:
             d["history"] = HISTORY.get(d["dev"]) if HISTORY else {}
@@ -7087,6 +7306,41 @@ class Handler(http.server.BaseHTTPRequestHandler):
             INDEX.fresh(dev)
         self.send_json({"ok": True})
 
+    def _index_out(self):
+        devs = [("hub", CFG["name"])] + [(l["id"], l["name"]) for l in LINKS.summary()]
+        names = dict(devs)
+        online = {"hub"} | {l["id"] for l in LINKS.summary() if l["online"]}
+        return (lambda e: index_entry_seen(e, e["dev"]),
+                lambda e: index_entry_out({k: v for k, v in e.items() if k not in ("dev", "path")}, e["dev"], names, online))
+
+    def api_memories(self):
+        """On this day: photos and videos taken on today's date in earlier years."""
+        if not SEARCH:
+            return self.send_json({"years": []})
+        seen, out = self._index_out()
+        now = time.localtime()
+        years = []
+        for y, rows in SEARCH.on_this_day(now.tm_mon, now.tm_mday, now.tm_year).items():
+            rows = [e for e in rows if seen(e)]
+            if rows:
+                years.append({"year": y, "ago": now.tm_year - y, "count": len(rows), "files": [out(e) for e in rows[:24]]})
+        self.send_json({"years": years, "day": time.strftime("%Y-%m-%d", now)})
+
+    def api_places(self):
+        """Places photos were taken (Places on): each with how many photos and the newest one."""
+        if not SEARCH or not places_on():
+            return self.send_json({"on": places_on(), "places": []})
+        seen, out = self._index_out()
+        q = self.parsed()[1]
+        want = str((q.get("place") or [""])[0])[:200]
+        if want:
+            rows = [e for e in SEARCH.place_photos(want) if seen(e)]
+            return self.send_json({"on": True, "place": want, "files": [out(e) for e in rows]})
+        places = [{"place": place, "count": n, "cover": out(cover)}
+                  for place, n, cover in SEARCH.place_summary(seen)]
+        self.send_json({"on": True, "places": places,
+                        "reading": SEARCH.status()["reading"]})
+
     def api_timeline(self):
         """Every file on the hub and linked computers, newest first
         (date taken, else modified), from the index alone: no other computer
@@ -7186,6 +7440,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         if data.get("smart_only") and not (SEARCH and SEARCH.has("hub")):
             return self.send_json({})
+        if SEARCH and view == "similar":
+            return self.send_json(similar_photos(devs, seen, out))
         if SEARCH and view == "dups":
             groups = SEARCH.duplicates(names)
             for g in groups:
@@ -7257,11 +7513,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             meta = LINKS.call_json(ls[0], "meta", {"share": ls[1], "path": rel})
             meta["purgeable"] = False
             meta["remote"] = True
-            return self.send_json(meta)
+            return self.send_json({**meta, **ocr_text_of(ls[0], ls[1], rel)})
         full = resolve(share, rel)
         if not os.path.isfile(full):
             raise FileNotFoundError
-        self.send_json(read_metadata(full))
+        self.send_json({**read_metadata(full), **ocr_text_of("hub", share, rel)})
 
     def api_purge(self):
         data = self.read_json()
@@ -7305,219 +7561,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_bytes(src, ctype, os.path.basename(full), head=head, plain=True)
             return self.send_file(src, ctype, head=head, name=os.path.basename(full))
         return self.serve_file(resolve(share, rel), q, head=head)
-
-    # Guest links -----------------------------------------------------
-    def api_guests(self):
-        names = {k: v.get("name") for k, v in STATE.devices().items()}
-        out = [{"id": g, "label": v.get("label", ""), "exp": int(v["exp"]), "zip": bool(v.get("zip")),
-                "once": bool(v.get("once")), "claimed": v.get("claimed"),
-                "created": v.get("created"), "by": names.get(v.get("by"), ""), "opens": v.get("opens", 0),
-                "last": v.get("last"), **guest_target(v)} for g, v in guests_live().items()]
-        out.sort(key=lambda g: g["exp"])
-        return self.send_json({"guests": out, "choices": GUEST_CHOICES})
-
-    def api_guest_new(self):
-        """Owner: a guest link for one folder or one album (PIN)."""
-        data = self.read_json()
-        if len(guests_live()) >= MAX_GUESTS:
-            raise PathError(f"There are already {MAX_GUESTS} guest links. Stop some under Devices first.")
-        exp = guest_expiry(str(data.get("for") or ""))
-        once = bool(data.get("once"))
-        is_file = False
-        if data.get("album") and once:
-            raise PathError("One-time links are for one file or one folder")
-        if data.get("album"):
-            aid = str(data["album"])
-            if not COLL.album(aid):
-                return self.error_json(404, "That album was deleted")
-            scope = {"album": aid}
-        else:
-            share = self.share_of(data.get("share"))
-            if share.startswith("@inbox"):
-                raise PathError("Guest links can't open an Inbox")
-            rel = str(data.get("path", "")).strip("/")
-            ls = link_share(share)
-            if ls:
-                if not LINKS or LINKS.is_cloud(ls[0]):
-                    raise PathError("Guest links work for folders on this hub and linked computers")
-                parent, _, nm = rel.rpartition("/")
-                if once and rel:
-                    ents = LINKS.call_json(ls[0], "list", {"share": ls[1], "path": parent}).get("entries", [])
-                    e = next((e for e in ents if e["name"] == nm), None)
-                    if not e:
-                        raise FileNotFoundError
-                    is_file = not e.get("dir")
-                if not is_file:
-                    LINKS.call_json(ls[0], "list", {"share": ls[1], "path": rel})  # it exists and can be read
-            else:
-                full = resolve(share, rel)
-                is_file = once and os.path.isfile(full)
-                if not is_file and not os.path.isdir(full):
-                    raise PathError("Choose a file or folder" if once else "Choose a folder")
-            scope = {"share": share, "path": rel, **({"file": True} if is_file else {})}
-        gid, tok = secrets.token_hex(5), secrets.token_urlsafe(24)
-        label = re.sub(r"\s+", " ", str(data.get("label") or "")).strip()[:60]
-        rec = {"hash": sha(tok), "scope": scope, "exp": exp, "zip": bool(data.get("zip")) or (once and not is_file),
-               "label": label, "by": self.dev_id, "created": int(time.time()), "opens": 0}
-        if once:
-            rec["once"] = True
-        if not label:
-            rec["label"] = label = guest_target(rec)["name"]
-        guest_update(gid, rec)
-        log_event(self.dev_id, "guest.created", label, id=gid, until=int(exp), zip=rec["zip"], once=once,
-                  **({"album": True} if "album" in scope else {}))
-        scheme = "https" if CFG.get("https") else "http"
-        host = self.headers.get("Host") or ""
-        if host.startswith(("127.", "localhost", "[::1]")):
-            host = base_urls()[0].split("://", 1)[1]
-        url = f"{scheme}://{host}/g/#t={gid}.{tok}"
-        # The same link on the hub's other addresses, in case the
-        # other device can't reach the one above
-        alts = [f"{b}/g/#t={gid}.{tok}" for b in base_urls() if b.split("://", 1)[1] != host]
-        return self.send_json({"id": gid, "url": url, "alts": alts, "svg": qr_svg(url), "exp": int(exp), "label": label,
-                               "once": once, "kind": "file" if is_file else "folder" if "share" in scope else "album"})
-
-    def guest(self):
-        """(id, record) of the guest link behind this request, or (None, None)."""
-        gid, _, tok = (self.cookie("stargate_guest") or "").partition(".")
-        v = guests_all().get(gid) if gid else None
-        if not v or v.get("exp", 0) <= time.time() or not hmac.compare_digest(v.get("hash", ""), sha(tok)):
-            return None, None
-        return gid, v
-
-    def guest_cookie(self, value, max_age):
-        secure = "; Secure" if CFG.get("https") else ""
-        return {"Set-Cookie": f"stargate_guest={value}; Path=/g/; Max-Age={int(max_age)}; HttpOnly; "
-                              f"SameSite=Strict{secure}"}
-
-    def guest_info(self, gid, v):
-        t = guest_target(v)
-        return {"name": v.get("label") or t["name"], "kind": t["kind"], "exp": int(v["exp"]), "zip": bool(v.get("zip")),
-                "once": bool(v.get("once")), "from": CFG["name"]}
-
-    def guest_route(self, path, method, q):
-        """Everything a guest can reach. A guest is never a device: the
-        session cookie is ignored here and nothing outside the link's folder
-        or album can be named."""
-        if path == "/g/" and method in ("GET", "HEAD"):
-            return self.serve_static("/guest.html", head=(method == "HEAD"))
-        ip = self.client_ip()
-        if path == "/g/api/open" and method == "POST":
-            if not LIMITER.allowed(ip):
-                self.drain()
-                return self.error_json(429, "Too many tries. Wait a minute.")
-            gid, _, tok = str(self.read_json().get("t", "")).partition(".")
-            v = guests_all().get(gid) if gid else None
-            if not v or not hmac.compare_digest(v.get("hash", ""), sha(tok)):
-                LIMITER.failed(ip)
-                return self.error_json(404, "This link doesn't work. Ask for a new one.")
-            if v.get("exp", 0) <= time.time():
-                return self.error_json(410, "This link has expired. Ask for a new one.")
-            if v.get("once"):
-                # Only the first browser to open it gets in; the same
-                # browser opening it again (a reload) is let back in.
-                mine, _ = self.guest()
-                if mine != gid and not guest_claim(gid):
-                    log_event("guest:" + gid, "guest.refused", v.get("label", ""), ip=ip, why="already opened")
-                    return self.error_json(410, "This one-time link was already opened on another device. Ask for a new one.")
-                if mine == gid:
-                    return self.send_json(self.guest_info(gid, v))
-            guest_update(gid, opens=v.get("opens", 0) + 1, last=int(time.time()))
-            log_event("guest:" + gid, "guest.opened", v.get("label", ""), ip=ip)
-            return self.send_json(self.guest_info(gid, v),
-                                  extra_headers=self.guest_cookie(f"{gid}.{tok}", v["exp"] - time.time()))
-        if path == "/g/api/leave" and method == "POST":
-            self.drain()
-            return self.send_json({"ok": True}, extra_headers=self.guest_cookie("", 0))
-        gid, v = self.guest()
-        if not v:
-            self.drain()
-            return self.error_json(401, "This link has expired or was stopped. Ask for a new one.")
-        self.alive = lambda: guest_ok(gid)
-        sc = v.get("scope") or {}
-        if path == "/g/api/info" and method == "GET":
-            return self.send_json(self.guest_info(gid, v))
-        if path == "/g/api/live" and method == "GET":
-            # A folder link's page updates as files arrive (not albums or single files)
-            if "album" in sc or sc.get("file"):
-                return self.error_json(404, "Not found")
-            return self.api_live(("guest", gid), still_ok=lambda: guest_ok(gid))
-        if path == "/g/api/live/watch" and method == "POST":
-            data = self.read_json()
-            st = LIVE.get(data.get("id"), ("guest", gid))
-            if not st or "album" in sc or sc.get("file"):
-                return self.error_json(404, "That live stream has ended")
-            share = sc["share"]
-            rel = "/".join(p for p in (sc.get("path", ""), str(data.get("path", "")).strip("/")) if p)
-            if not guest_allows(v, share, rel):
-                return self.error_json(404, "Not found")
-            t = live_target(share, rel)
-            if t is None:
-                LIVE.watch(st, None)
-                return self.send_json({"ok": True, "watching": False})
-            LIVE.watch(st, t, allowed=lambda: guest_ok(gid) and guest_allows(guests_all().get(gid) or {}, share, rel))
-            return self.send_json({"ok": True, "watching": True})
-        if path == "/g/api/list" and method == "POST":
-            data = self.read_json()
-            sub = str(data.get("path", "")).strip("/")
-            if "album" in sc:
-                a = COLL.album(sc["album"])
-                if not a:
-                    return self.error_json(410, "This album was deleted")
-                items = [{k: e.get(k) for k in ("name", "size", "mtime", "kind", "id", "online", "device")}
-                         | {"dir": False} for e in resolve_refs(a["items"]) if e.get("exists")]
-                return self.send_json({"path": "", "entries": items})
-            if sc.get("file"):
-                parent, _, nm = sc.get("path", "").rpartition("/")
-                ents = [e for e in list_entries(sc["share"], parent) if e["name"] == nm and not e.get("dir")]
-                return self.send_json({"path": "", "entries": ents})
-            rel = "/".join(p for p in (sc.get("path", ""), sub) if p)
-            if not guest_allows(v, sc["share"], rel):
-                return self.error_json(404, "Not found")
-            ents = [e for e in list_entries(sc["share"], rel) if not e["name"].startswith(".")]
-            return self.send_json({"path": sub, "entries": ents})
-        if path[:5] in ("/g/f/", "/g/t/", "/g/p/") and method in ("GET", "HEAD"):
-            share, rel = HANDLES.key(path[5:])
-            if not guest_allows(v, share, rel):
-                raise FileNotFoundError
-            saving = path[:5] == "/g/f/" and "dl" in q and method == "GET"
-            if v.get("once") and saving and not sc.get("file"):
-                self.drain()
-                return self.error_json(403, "This one-time link saves everything as one ZIP")
-            if saving and "Range" not in self.headers:
-                log_event("guest:" + gid, "guest.saved", rel.rsplit("/", 1)[-1])
-            q = {k: x for k, x in q.items() if k in ("dl",)}
-            was_closing = self.close_connection
-            out = self.serve_handle(path[2:5], share, rel, q, head=(method == "HEAD"))
-            # A one-time file link ends when its download reaches the
-            # end of the file (a dropped download can be tried again until then)
-            rng = self.headers.get("Range") or ""
-            if v.get("once") and saving and (was_closing or not self.close_connection) and (not rng or re.fullmatch(r"bytes=\d+-", rng.strip())):
-                guest_spent(gid, "file")
-            return out
-        if path == "/g/api/zip" and method == "POST":
-            if not v.get("zip"):
-                self.drain()
-                return self.error_json(403, "The owner didn't allow saving everything as a ZIP")
-            data = self.read_json(limit=256 * 1024)
-            if "album" in sc:
-                a = COLL.album(sc["album"]) or {"items": []}
-                items = [(r["share"], r["path"]) for r in a["items"]]
-            else:
-                subs = [str(p).strip("/") for p in (data.get("paths") or [""])[:5000]]
-                items = [(sc["share"], "/".join(p for p in (sc.get("path", ""), s) if p)) for s in subs]
-                if not all(guest_allows(v, *it) for it in items):
-                    return self.error_json(404, "Not found")
-            plan = zip_plan(items)
-            name = safe_filename(f"{v.get('label') or 'Shared'}.zip") or "Shared.zip"
-            tok = ZIPS.put("guest:" + gid, plan, name)
-            files = [p for p in plan if not p[4]]
-            return self.send_json({"token": tok, "name": name, "files": len(files),
-                                   "bytes": sum(p[3] for p in files)})
-        if path.startswith("/g/z/") and method == "GET":
-            return self.serve_zip(path[5:].split("/", 1)[0], "guest:" + gid, deadline=v["exp"], guest=gid)
-        self.drain()
-        return self.error_json(404, "Not found")
 
     def api_thumbs(self):
         """Many thumbnails in one answer, so a screenful of a big folder
@@ -7610,6 +7653,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         h = self.headers.get("X-Id", "")
         n = int(self.headers.get("Content-Length") or 0)
         if n <= 0 or n > 400_000:
+            # Read what was sent first (drain closes the connection instead
+            # past a few MB), so the browser gets the answer, not a reset.
+            self.drain()
             self.close_connection = True
             return self.error_json(413, "Poster too large")
         raw = self.rfile.read(n)
@@ -7780,6 +7826,16 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         sock, addr = super().get_request()
         sock.settimeout(60)
         return sock, addr
+
+    def server_bind(self):
+        # http.server.HTTPServer.server_bind looks up this computer's full
+        # network name (socket.getfqdn), which can hang for half a minute or
+        # more on a Mac or a network with slow reverse DNS. The hub never uses
+        # that name, so bind the socket and skip the lookup.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
 
 
 class TLSServer(Server):
@@ -8675,6 +8731,102 @@ def smart_results(p, data, seen, out):
         return None
 
 
+def photo_sharpness(full):
+    """How sharp a photo looks: the spread of its edges on a small copy
+    (a blurred or shaken shot has soft edges, so a low number). None when
+    the photo can't be read here."""
+    if not HAVE_PIL:
+        return None
+    try:
+        from PIL import ImageFilter, ImageStat
+        with Image.open(full) as im:
+            im.draft("L", (640, 640))
+            im = ImageOps.exif_transpose(im).convert("L")
+            im.thumbnail((640, 640))
+            edges = im.filter(ImageFilter.FIND_EDGES)
+            w, h = edges.size
+            if w > 8 and h > 8:
+                edges = edges.crop((2, 2, w - 2, h - 2))  # the filter draws a frame round the picture
+            return round(ImageStat.Stat(edges).var[0], 2)
+    except Exception:  # noqa: BLE001 - a broken or odd photo is simply not ranked by sharpness
+        return None
+
+
+SIMILAR_GROUPS = 200
+SHARP_PER_SET = 12        # a burst of 40 measures its 12 biggest photos, not all 40
+SIMILAR_MEASURE_S = 8     # then the page answers; what's left is measured on the next visit
+_SHARP = {}               # (path, mtime, size) -> sharpness: each photo is decoded once
+_SHARP_MAX = 20000
+
+
+def photo_sharpness_cached(full):
+    """photo_sharpness, remembered until the file changes."""
+    st = os.stat(full)
+    key = (full, st.st_mtime_ns, st.st_size)
+    if key in _SHARP:
+        return _SHARP[key]
+    sharp = photo_sharpness(full)
+    if len(_SHARP) >= _SHARP_MAX:
+        _SHARP.clear()
+    _SHARP[key] = sharp
+    return sharp
+
+
+def rank_similar(files, measure):
+    """A similar set's photos, the one to keep first: the sharpest, then the
+    biggest. Only hub photos are measured, and only the SHARP_PER_SET
+    biggest of them; measure(e) gives a sharpness or None."""
+    hub = sorted((e for e in files if e["dev"] == "hub"), key=lambda e: e.get("size") or 0, reverse=True)
+    sharp = {id(e): measure(e) for e in hub[:SHARP_PER_SET]}
+    ranked = [(e, sharp.get(id(e))) for e in files]
+    ranked.sort(key=lambda x: (x[1] is not None, x[1] or 0, x[0].get("size") or 0), reverse=True)
+    return ranked
+
+
+def similar_photos(devs, seen, out):
+    """Search's "Similar photos": groups of photos that look nearly the same
+    and were taken close together, with the one to keep suggested: the
+    sharpest (hub photos are measured), then the biggest file."""
+    sm = SMART
+    if not sm or not sm.ready():
+        st = sm.status() if sm else None
+        return {"groups": [], "smart": "off" if not sm else "busy", "message": st["message"] if st else ""}
+    rows = [e for e in SEARCH.photo_candidates(stargate_search.parse("", devs)) if seen(e, e["dev"])]
+    try:
+        found = sm.similar(rows)
+    except Exception as e:  # noqa: BLE001 - the worker is busy or stopped: say so, don't fail the page
+        return {"groups": [], "smart": "busy", "message": str(e)}
+    if found is None:
+        return {"groups": [], "smart": "busy", "message": sm.status()["message"]}
+    groups = []
+    until = time.monotonic() + SIMILAR_MEASURE_S
+
+    def measure(e):
+        try:
+            full = resolve(e["share"], e["path"])
+            st = os.stat(full)
+            known = (full, st.st_mtime_ns, st.st_size)
+            if known in _SHARP or time.monotonic() < until:
+                return photo_sharpness_cached(full)
+        except (PathError, OSError):
+            pass
+        return None
+    for files, score in found[:SIMILAR_GROUPS]:
+        ranked = rank_similar(files, measure)
+        items = []
+        for n, (e, sharp) in enumerate(ranked):
+            item = out({k: v for k, v in e.items() if k not in ("dev", "path")}, e["dev"])
+            item["keep"] = n == 0
+            item["sharpness"] = sharp
+            items.append(item)
+        size = sum(x.get("size") or 0 for x in items)
+        groups.append({"files": items, "score": score, "count": len(items),
+                       "freeable": size - (items[0].get("size") or 0)})
+    st = sm.status()
+    return {"groups": groups, "total": len(found), "smart": "ready",
+            "progress": {"done": st["done"], "total": st["total"]} if st["done"] < st["total"] and not req_dev() else None}
+
+
 SMART_SWITCH = threading.Lock()
 SMART_LAST = None  # the thread removing the Smart last turned off: a new one waits for it
 
@@ -8705,6 +8857,157 @@ def stop_smart():
             SMART_LAST.start()
         else:
             stargate_smart.remove_files(DATA_DIR, SECRETS_DIR)
+
+
+# ================================================================ text in photos and scans
+
+OCR = None       # Text in photos, when it's turned on (stargate_ocr.Ocr)
+OCR_SWITCH = threading.Lock()
+OCR_LAST = None  # the thread removing the Ocr last turned off: a new one waits for it
+
+
+def ocr_devices():
+    """(computers whose photos are read, computers whose PDFs are read).
+    Photos: the hub and linked computers (not phones, whose photos reach the
+    hub by backup, nor Drive). Scanned PDFs: the hub's own, and only while
+    Search inside documents is on, since they're documents."""
+    links = [l["id"] for l in (LINKS.summary(include_cloud=False) if LINKS else []) if not l.get("phone")]
+    return ["hub"] + links, (["hub"] if CFG.get("index_contents") else [])
+
+
+def ocr_link_state(dev):
+    links = {l["id"]: l for l in (LINKS.summary(include_cloud=False) if LINKS else [])}
+    if dev not in links or links[dev].get("phone"):
+        return "gone"
+    if not links[dev]["online"]:
+        return "offline"
+    return "ok"
+
+
+def ocr_hub_image(e):
+    """One of the hub's photos at reading size: the screen-size copy (2048 px)
+    if the hub keeps one, else the original (HEIC through the viewer's decoding)."""
+    root = (CFG.get("_shares") or {}).get(e["share"])
+    if not root:
+        return None
+    full = os.path.join(root, *e["path"].split("/"))
+    if os.path.splitext(full)[1].lower() not in PREVIEWABLE:
+        raise ValueError("not a photo the hub can decode")
+    if not os.path.isfile(full):
+        return None
+    try:
+        if has_medium(full):
+            data = viewcache().get("medium", medium_name(full))
+            if data:
+                return data
+    except OSError:
+        pass
+    if os.path.splitext(full)[1].lower() in RAW_EXT | HEIF_EXT:
+        return image_bytes(full, stargate_ocr.SIDE, 92)
+    return full
+
+
+def ocr_hub_pdf(e):
+    root = (CFG.get("_shares") or {}).get(e["share"])
+    if not root or e["dev"] != "hub":
+        return None
+    full = os.path.join(root, *e["path"].split("/"))
+    return full if os.path.isfile(full) else None
+
+
+def ocr_remote_image(e):
+    """A linked computer's photo at reading size: the hub's screen-size copy
+    of it if it keeps one, else a 2048 px copy that computer makes. A computer
+    whose Stargate only makes small copies (512 px, too small to read) says
+    nothing of the size: ValueError("old"), and its photos wait."""
+    lid, share = e["dev"], f"@link:{e['dev']}:{e['share']}"
+    try:
+        name = "r" + stargate_cache.ViewCache.name_of("rm", PREVIEW_PX, share, e["path"], e["size"], e["mtime"])
+        data = viewcache().get("medium", name)
+        if data:
+            return data
+    except Exception:  # noqa: BLE001 - none kept
+        pass
+    p = LINKS.call(lid, "smallcopy", {"share": e["share"], "path": e["path"], "px": stargate_ocr.SIDE})
+    try:
+        data = p.rfile.read(p.length)
+        p.consumed = len(data) == p.length
+    finally:
+        p.done.set()
+    st = int(p.meta.get("status", 200))
+    if st == 415:
+        raise ValueError("not a photo there")
+    if st != 200 or not p.consumed:
+        raise OSError(f"the linked computer answered {st}")
+    if int(p.meta.get("px") or 0) < stargate_ocr.SIDE:
+        raise ValueError("old")
+    return data
+
+
+def ocr_text_of(dev, share, path):
+    """{"text_in_photo": the words Text in photos read in it} for Info, or {}."""
+    try:
+        t = SEARCH.ocr_text(dev, share, path) if SEARCH else None
+    except Exception:  # noqa: BLE001 - Info shows the rest
+        t = None
+    return {"text_in_photo": t} if t else {}
+
+
+def ocr_hooks():
+    import types
+
+    def todo(limit, skip):
+        devs, pdfs = ocr_devices()
+        return SEARCH.ocr_todo(devs, stargate_ocr.PHOTO_EXT, pdfs, limit, skip) if SEARCH else []
+
+    def counts():
+        devs, pdfs = ocr_devices()
+        return SEARCH.ocr_counts(devs, stargate_ocr.PHOTO_EXT, pdfs) if SEARCH else (0, 0)
+    return types.SimpleNamespace(
+        todo=todo, counts=counts,
+        # turned off while a batch finishes: its words aren't kept
+        save=lambda r, text: SEARCH.set_ocr(r["id"], r["size"], r["mtime"], text) if SEARCH and OCR else None,
+        hub_image=ocr_hub_image, hub_pdf=ocr_hub_pdf, remote_image=ocr_remote_image,
+        link_state=ocr_link_state, link_name=smart_link_name,
+        busy=scrub_should_wait, idle_seconds=idle_seconds, fullscreen=fullscreen_app,
+        submit=lambda fn: stargate_queue.QUEUE.submit("ocr", fn, prio=MEDIUM_PRIO + 6).wait())
+
+
+def start_ocr():
+    """On the hub, when it's turned on (again, after an error). Off,
+    anything a turn-off couldn't delete then (a file Windows still held) goes now."""
+    global OCR, OCR_LAST
+    if IS_HUB and not CFG.get("ocr") and OCR is None and os.path.isdir(stargate_ocr.ocr_dir(DATA_DIR)):
+        threading.Thread(target=stargate_ocr.remove_files, args=(DATA_DIR,), daemon=True).start()
+    with OCR_SWITCH:
+        if OCR is not None and OCR.state == "error":
+            OCR.stop()
+            OCR_LAST, OCR = OCR.thread, None
+        if IS_HUB and CFG.get("ocr") and not CFG.get("_away") and OCR is None:
+            OCR = stargate_ocr.Ocr(DATA_DIR, CFG, ocr_hooks(), after=OCR_LAST)
+            OCR.start()
+        return OCR
+
+
+def stop_ocr():
+    """Turned off: the worker stops; the models and packages go, and every
+    word it found leaves the search index."""
+    global OCR, OCR_LAST
+    with OCR_SWITCH:
+        oc, OCR = OCR, None
+        if oc is not None:
+            # the words go once the reader has stopped, so a batch that was
+            # finishing can't put any back
+            def off():
+                oc.remove_all()
+                if SEARCH:
+                    SEARCH.clear_ocr()
+            OCR_LAST = threading.Thread(target=off, name="stargate-ocr-off", daemon=True)
+            OCR_LAST.start()
+            return
+        stargate_ocr.remove_files(DATA_DIR)
+    if SEARCH:
+        SEARCH.clear_ocr()
 HASHES = None    # file fingerprints (stargate_jobs.HashCache), set up on first use
 JOBS = None      # the transfer queue
 UPLOADS = None   # resumable uploads in progress
@@ -8797,7 +9100,7 @@ def landing_deliver(it, src):
             copy_stream(f.read, tmp, os.path.getsize(src), sha)
     try:
         final, outcome = place_file(tmp, folder, it["name"], policy, new_name and safe_filename(new_name), sha=sha,
-                                    mtime=it.get("mtime"), trash=trash_fn(), hashes=get_hashes())
+                                    mtime=it.get("mtime"), trash=replace_fn(it.get("from")), hashes=get_hashes())
     except BaseException:
         if os.path.exists(tmp):
             if moved:
@@ -9100,6 +9403,81 @@ class HubIndex:
         return out, pending
 
 
+COPIES_HASH = 3000  # fingerprints asked for per look at the copies card, so it settles over a few looks
+
+
+def copies_report():
+    """Storage's "Only one copy": for each shared folder, how much of it has
+    no copy anywhere else. A copy counts when an identical file (same size,
+    then the same SHA-256) is on another computer, or on another disk of the
+    same one; a copy in the same folder, or on the same disk, doesn't. Files
+    with a same-size file elsewhere whose fingerprints aren't known yet are
+    "still checking", and their fingerprints are asked for in the background."""
+    disk = {}
+    for share, root in CFG["_shares"].items():
+        try:
+            disk[share] = os.stat(root).st_dev
+        except OSError:
+            disk[share] = None
+    online = INDEX.online()
+    for d in online:
+        if not LINKS.is_cloud(d):
+            INDEX.fresh(d)
+    # A computer that's off still counts with its last known list of files.
+    devs = [d for d in dict.fromkeys(online + list(INDEX.devs)) if not LINKS.is_cloud(d)]
+
+    def place(dev, share):
+        return (dev, disk.get(share)) if dev == "hub" else (dev, None)
+    by_size = {}
+    for d in devs:
+        info = INDEX.devs.get(d)
+        if not info:
+            continue
+        for size, items in info["by_size"].items():
+            by_size.setdefault(size, []).extend((d, sh, rel, mt) for sh, rel, mt in items)
+    folders, asked = {}, 0
+    for size, items in by_size.items():
+        for d, sh, rel, mt in items:
+            full_share = sh if d == "hub" else f"@link:{d}:{sh}"
+            if full_share == PC_SHARE or not can_see(full_share, rel):
+                continue
+            f = folders.setdefault((d, sh), {"files": 0, "bytes": 0, "single_files": 0, "single_bytes": 0,
+                                             "copied_bytes": 0, "checking_bytes": 0})
+            f["files"] += 1
+            f["bytes"] += size
+            here = place(d, sh)
+            others = [o for o in items if place(o[0], o[1]) != here]
+            if not others:
+                f["single_files"] += 1
+                f["single_bytes"] += size
+                continue
+            mine = INDEX.known(d, sh, rel, size, mt)
+            theirs = [INDEX.known(od, osh, orel, size, omt) for od, osh, orel, omt in others[:6]]
+            if mine and mine in theirs:
+                f["copied_bytes"] += size
+            elif mine and all(theirs) and len(others) <= 6:
+                f["single_files"] += 1
+                f["single_bytes"] += size
+            else:
+                f["checking_bytes"] += size
+                if asked < COPIES_HASH:
+                    if not mine:
+                        INDEX.want(d, sh, rel, size, mt)
+                        asked += 1
+                    for (od, osh, orel, omt), t in zip(others[:6], theirs):
+                        if not t and asked < COPIES_HASH:
+                            INDEX.want(od, osh, orel, size, omt)
+                            asked += 1
+    out = []
+    for (d, sh), f in folders.items():
+        full_share = sh if d == "hub" else f"@link:{d}:{sh}"
+        out.append({"dev": d, "device": INDEX.dev_name(d), "share": full_share, "name": sh, **f})
+    out.sort(key=lambda x: (-x["single_bytes"], x["device"], x["name"]))
+    offline = [l["name"] for l in LINKS.summary(include_cloud=False) if not l["online"] and l["id"] not in INDEX.devs]
+    return {"folders": out, "checking": sum(x["checking_bytes"] for x in out) > 0, "offline": offline,
+            "indexing": [INDEX.dev_name(d) for d in devs if d not in INDEX.devs]}
+
+
 def dev_of(share):
     ls = link_share(share)
     return ls[0] if ls else "hub"
@@ -9125,10 +9503,18 @@ def search_reader():
                             r["text"] = ""  # content search is off: only names and photo dates
                     else:
                         r = LINKS.call_json(dev, "extract", {"share": share, "path": path,
-                                                             "text": bool(CFG.get("index_contents") and CFG.get("index_linked_contents"))}, wait=60)
+                                                             "text": bool(CFG.get("index_contents") and CFG.get("index_linked_contents")),
+                                                             "gps": places_on()}, wait=60)
                 except (PathError, OSError, LinkError, ValueError):
                     r = {"text": "", "taken": None}
-                SEARCH.set_extracted(fid, (r.get("text") or "")[:stargate_search.MAX_TEXT_CHARS], r.get("taken"))
+                gps, place = None, None
+                if places_on() and isinstance(r.get("gps"), (list, tuple)) and len(r["gps"]) == 2:
+                    try:
+                        gps = (float(r["gps"][0]), float(r["gps"][1]))
+                        place = stargate_places.PLACES.name_of(*gps)
+                    except (TypeError, ValueError):
+                        gps = None
+                SEARCH.set_extracted(fid, (r.get("text") or "")[:stargate_search.MAX_TEXT_CHARS], r.get("taken"), gps, place)
                 time.sleep(0.01)
         except Exception as e:
             print(f"  ! Search reader: {e}")
@@ -9376,6 +9762,27 @@ def run_job(job, ctl):
         INDEX.mark_dirty(dev)
 
 
+def fingerprinted(job, f):
+    """File `f` of this job had its copy checked against the original's
+    SHA-256 (or never left its drive). Kept by file, so a file copied again
+    on a retry or resume counts once. The Transfers page shows the job's
+    green check only when every file it placed counts."""
+    ids = job.setdefault("fp_ids", [])
+    key = f["src"] + "|" + f["rel"]
+    if key not in ids:
+        ids.append(key)
+    job["fp"] = len(ids)
+
+
+def job_verified(j):
+    """All or nothing: done, no problems, nothing held back, and every file
+    that was placed matched its original's fingerprint."""
+    r = j.get("results") or {}
+    placed = (j.get("files_done") or 0) - (r.get("skipped") or 0)
+    return bool(j.get("status") == "done" and not j.get("errors") and placed > 0 and not r.get("blocked")
+                and not r.get("held") and (j.get("fp") or 0) >= placed)
+
+
 def job_file(job, ctl, f, existing):
     """Copy or move one file. Returns what happened: placed, replaced,
     kept_both, renamed, identical (already there), skipped, blocked or held."""
@@ -9395,6 +9802,7 @@ def job_file(job, ctl, f, existing):
             ctl.add_bytes(size)
             if move:
                 remove_source(f, job)
+            fingerprinted(job, f)  # the same fingerprint is already there
             return "identical"
     dest = {"share": f["dshare"], "path": f["dpath"], "policy": f["policy"], "new_name": f["new_name"]}
     fs_check(f["dshare"], size)  # e.g. a FAT32 drive can't hold a 5 GB video
@@ -9414,7 +9822,7 @@ def job_file(job, ctl, f, existing):
             os.rename(src, tmp)  # same drive: a move is just a rename
             try:
                 _, outcome = place_file(tmp, folder, f["name"], f["policy"], f["new_name"] and safe_filename(f["new_name"]),
-                                        trash=trash_fn())
+                                        trash=replace_fn(job.get("by")))
             except BaseException:
                 os.rename(tmp, src)
                 raise
@@ -9422,14 +9830,16 @@ def job_file(job, ctl, f, existing):
             storage.SIZES.wrote(folder, size)
             storage.SIZES.wrote(os.path.dirname(src), -size)
             freed(job, f, size)
+            fingerprinted(job, f)  # renamed in place: not a byte was copied
             return outcome
         try:
             with open(src, "rb") as fh:
                 sha = copy_stream(fh.read, tmp, st.st_size, progress=ctl.add_bytes, cancel=ctl.stopped)
-            if CFG.get("verify_copies", True) and sha256_file(tmp) != sha:  # read the copy back from disk
+            checked = CFG.get("verify_copies", True)
+            if checked and sha256_file(tmp) != sha:  # read the copy back from disk
                 raise Damaged("the copy on disk doesn't match the original")
             _, outcome = place_file(tmp, folder, f["name"], f["policy"], f["new_name"] and safe_filename(f["new_name"]),
-                                    sha=sha, mtime=st.st_mtime, trash=trash_fn(), hashes=get_hashes())
+                                    sha=sha, mtime=st.st_mtime, trash=replace_fn(job.get("by")), hashes=get_hashes())
         except BaseException:
             if os.path.exists(tmp):
                 os.remove(tmp)
@@ -9437,6 +9847,8 @@ def job_file(job, ctl, f, existing):
         storage.SIZES.wrote(folder, size)
         if move:
             remove_source(f, job)
+        if checked:
+            fingerprinted(job, f)
         return outcome
     # Between computers: through the landing zone (virus check), with the
     # fingerprint checked on arrival and again at the destination.
@@ -9471,6 +9883,10 @@ def job_file(job, ctl, f, existing):
     st = r.get("status")
     if st != "delivered":
         return "blocked" if st == "blocked" else "held"
+    if not (dst_link and LINKS.is_cloud(dst_link[0])):
+        # Checked against `sha` on the way out of the landing zone, and by the
+        # linked computer as it saved it. (Google Drive gives nothing to check.)
+        fingerprinted(job, f)
     if move:
         remove_source(f, job)
     return r.get("outcome") or "placed"
@@ -10341,7 +10757,8 @@ def autobackup_drive_root(vid):
 def autobackup_start(root, who="hub"):
     def go():
         try:
-            name = autobackup().run(DATA_DIR, root, VERSION)
+            with keep_awake().hold("backup"):
+                name = autobackup().run(DATA_DIR, root, VERSION)
             log_event(who, "backup.auto", name)
         except stargate_autobackup.stargate_backup.BackupError as e:
             log_event(who, "backup.auto_failed", "", error=str(e))
@@ -10446,6 +10863,8 @@ def health_facts():
         "scrub_problems": len(SCRUB.data["problems"]) if SCRUB else 0,
         "scrub_off": CFG.get("scrub", True) is False,
         "computers": LINKS.summary(include_cloud=False) if LINKS else [],
+        "guard": [{"name": (devs.get(k) or {}).get("name") or "A device", **v} for k, v in (GUARD.all() if GUARD else {}).items()],
+        "versions": {"on": versions_on(), **(VERSIONS.usage() if VERSIONS else {})},
     }
 
 
@@ -10965,6 +11384,27 @@ def pipe_fire(p, reason, only=None):
 
 PIPE_BUSY = set()  # pipelines with a start or a folder check in progress
 
+# Keeping the hub PC awake while there's work (stargate_power). Optional:
+# the "keep_awake" setting, off by default.
+KEEP_AWAKE = None
+
+
+def keep_awake():
+    global KEEP_AWAKE
+    if KEEP_AWAKE is None:
+        KEEP_AWAKE = stargate_power.KeepAwake(enabled=bool((CFG or {}).get("keep_awake")))
+    return KEEP_AWAKE
+
+
+def keep_awake_tick():
+    """From the wormhole loop (every 5 s): follows the setting (also when
+    config.json is edited by hand) and what the hub has to do."""
+    ka = keep_awake()
+    ka.set_enabled(bool(CFG.get("keep_awake")))
+    ka.want("transfers", bool(JOBS and JOBS.busy()))
+    ka.want("wormholes", bool(PIPE_PENDING or PIPE_BUSY))
+    ka.tick()
+
 
 def pipe_async(pid, fn, *args):
     """Run fn in the background, one at a time per pipeline, so a slow or
@@ -11085,6 +11525,10 @@ def pipeline_loop():
                 autobackup_tick(now)
             except Exception as e:  # noqa: BLE001 - never stops the wormholes
                 print(f"  ! automatic backup: {e}")
+            try:
+                keep_awake_tick()
+            except Exception as e:  # noqa: BLE001 - never stops the wormholes
+                print(f"  ! keep awake: {e}")
             for p in pipelines():
                 if not p.get("enabled", True) or p.get("paused"):
                     continue
@@ -11290,7 +11734,8 @@ def start_network_drive():
             send2trash=send2trash if HAVE_TRASH else None, app_dir=APP_DIR,
             drive_port=CFG["_drive_port"], cert=LISTEN.cert, key=LISTEN.key, landing=LANDING,
             contexts=MTLS_CTX, handshake_mode=handshake_mode, cert_owner=cert_owner,
-            transition=mtls_transition_until, trash=drive_trash, access=access_level))
+            transition=mtls_transition_until, trash=drive_trash, access=access_level, guard=guard_blocked,
+            guard_note=lambda user, what: guard_note(drive_user_dev(user), what)))
         return f"Network drive (for laptops): https://{lan_ips()[0]}:{CFG['_drive_port']}/"
     except ImportError:
         return "Network drive is off: install it with  python -m pip install -r requirements.txt"
@@ -11426,6 +11871,9 @@ def main():
                     help="put a hub back from a backup file (with Stargate stopped); devices reconnect by themselves")
     ap.add_argument("--replace", action="store_true",
                     help="with --restore: allow replacing a different hub or linked computer (asks you to type it)")
+    ap.add_argument("--send", nargs="+", metavar="FILE",
+                    help="send files (and folders) to the hub, through its virus check: from a linked computer, "
+                         "or on the hub itself into its upload folder. Stargate must be running.")
     ap.add_argument("--service", action="store_true",
                     help="run in the background as started by the Stargate shortcut: the hub, or on any other "
                          "computer the link to the hub plus its page at http://127.0.0.1:8764")
@@ -11433,7 +11881,7 @@ def main():
 
     fresh = not os.path.exists(CONFIG_PATH)
     if (fresh and os.path.exists(LINK_PATH) and not args.service
-            and not (args.link or args.share or args.unlink or args.restore or args.backup)):
+            and not (args.link or args.share or args.unlink or args.restore or args.backup or args.send)):
         # A linked computer whose config.json is gone (a VM
         # rebuilt from a backup of .secrets only) used to start as a brand-new
         # hub, listening on the network: the opposite of what it was. Stop
@@ -11454,6 +11902,9 @@ def main():
         return cmd_restore(args)
     if args.backup:
         return cmd_backup(args)
+    if args.send:
+        import stargate_send
+        sys.exit(stargate_send.cmd_send(sys.modules[__name__], args.send))
     if args.link or args.share or args.unlink:
         return cmd_link(args, fresh)
     link = load_link()
@@ -11560,6 +12011,9 @@ def main():
         print(f"  ! Couldn't match phones to their folder links: {e}")
     global CLIP, APP_TOKEN, TRASH, COLL, SCRUB
     TRASH = stargate_trash.Records(os.path.join(SECRETS_DIR, "trash.json"), write_json)
+    global VERSIONS, GUARD
+    VERSIONS = stargate_versions.Versions(os.path.join(SECRETS_DIR, "versions.json"), write_json)
+    GUARD = stargate_versions.Guard(os.path.join(SECRETS_DIR, "guard.json"), write_json)
     SCRUB = stargate_scrub.Report(os.path.join(SECRETS_DIR, "scrub.json"), write_json)
     global HISTORY
     HISTORY = storage.History(os.path.join(SECRETS_DIR, "storage-history.json"), write_json)
@@ -11571,6 +12025,9 @@ def main():
         write_durable(os.path.join(SECRETS_DIR, "app-token"), APP_TOKEN, 0o600)
     LANDING = stargate_scan.Landing(CFG["landing_dir"], scanner, bool(CFG.get("require_scan", True)), landing_deliver)
     LANDING.on_change = lambda: (LIVE.publish_landing(), LIVE.nudge())  # Airlock and folders update live
+    LANDING.before_replace = drive_before_replace  # a save over the drive keeps the file it replaces
+    if (CFG.get("friends") or {}).get("enabled"):
+        threading.Thread(target=stargate_friends.start, name="stargate-friends-start", daemon=True).start()
     global UPLOADS, JOBS, INDEX, IS_HUB
     get_hashes()
     UPLOADS = Uploads(CFG["landing_dir"])
@@ -11580,6 +12037,9 @@ def main():
         if not CFG.get("index_contents") and SEARCH.has_text():
             SEARCH.clear_text()  # content search was turned off: the words go too
             print("  Search: removed document text from the index (content search is off).")
+        if not CFG.get("ocr") and SEARCH.has_ocr():
+            SEARCH.clear_ocr()  # Text in photos was turned off: its words go too
+            print("  Search: removed the words read from photos (Text in photos is off).")
         threading.Thread(target=search_reader, name="stargate-search", daemon=True).start()
     except Exception as e:
         print(f"  ! Search index unavailable ({e}); searching folders directly instead.")
@@ -11595,6 +12055,7 @@ def main():
         threading.Thread(target=scrub_loop, name="stargate-scrub", daemon=True).start()
         threading.Thread(target=medium_backfill, name="stargate-medium", daemon=True).start()
         start_smart()
+        start_ocr()
         threading.Thread(target=watch_config, name="stargate-config", daemon=True).start()
         global CLOUD, PROTON
         CLOUD = make_cloud()
@@ -11693,6 +12154,10 @@ def main():
         print("Stopped from the browser (This computer > Stop Stargate).")
     except KeyboardInterrupt:
         print("Stopped.")
+
+
+stargate_guests.bind(sys.modules[__name__])  # the guest routes reach this module's state as sg
+stargate_friends.bind(sys.modules[__name__])  # so do the friend hub routes
 
 
 if __name__ == "__main__":

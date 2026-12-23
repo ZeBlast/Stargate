@@ -1,0 +1,66 @@
+# Runs Stargate's automated tests on Windows, macOS and Linux for every push
+# and pull request. The same tests as run-tests-windows.bat; nothing here
+# talks to anything outside GitHub's own runners, and no secrets are used.
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    # Once per push: a pull request from a branch of this repository is
+    # already tested by its push, so only pull requests from forks run here too.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        python: ["3.12"]
+        include:
+          - os: ubuntu-latest
+            python: "3.11"   # the oldest Python Stargate supports
+    steps:
+      # This repository uses SHA-256 object IDs, which actions/checkout can't
+      # fetch ("couldn't find remote ref"), so check out with git itself.
+      # The repository is public: no token is needed to read it.
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git config core.autocrlf false  # files exactly as committed (Windows would add CRLF)
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "${GITHUB_REF}"
+          git checkout -q FETCH_HEAD
+          git log -1 --format="Checked out %H"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install Stargate's packages (each checked against requirements.txt)
+        run: python -m pip install --require-hashes -r requirements.txt
+      - name: Check the web app's scripts parse
+        shell: bash
+        run: for f in static/*.js; do node --check "$f"; done
+      - name: Run the tests
+        run: python -m unittest discover -s tests -v
+      # A test hub that doesn't start in time says only its last log line.
+      # After a failure on macOS, start one hub by hand and print where every
+      # thread is after 45 seconds, so the wait can be found.
+      - name: Show where a starting hub waits (macOS, after a failure)
+        if: failure() && runner.os == 'macOS'
+        shell: bash
+        run: |
+          export STARGATE_HOME="$RUNNER_TEMP/sg-diag" STARGATE_PORT=18765
+          mkdir -p "$STARGATE_HOME"
+          python -X faulthandler -c "import faulthandler, runpy, sys; faulthandler.dump_traceback_later(45, exit=True); sys.argv = ['stargate.py']; runpy.run_path('stargate.py', run_name='__main__')" || true

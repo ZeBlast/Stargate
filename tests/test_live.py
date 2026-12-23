@@ -102,7 +102,9 @@ class WatcherTests(unittest.TestCase):
         t = self.live.targets[("Pictures", "")]
         with open(os.path.join(self.dir, "video.mp4"), "ab") as f:
             f.write(b"more")
-        t.dir_mtime = os.stat(self.dir).st_mtime_ns  # the folder's own time didn't move
+        old = time.time() - 3600  # the folder's own time didn't move (and isn't fresh)
+        os.utime(self.dir, (old, old))
+        t.dir_mtime = os.stat(self.dir).st_mtime_ns
         self.assertEqual(self.live.check(), [], "not due for a listing yet")
         self.later(stargate_live.FULL_MIN + 0.1)
         self.assertEqual(self.live.check(), [("Pictures", "")])

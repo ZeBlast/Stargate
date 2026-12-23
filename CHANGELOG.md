@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **Keep the hub awake during work** (off until you turn it on, *This computer*): the PC doesn't sleep by itself while transfers, wormholes or an automatic backup are running or waiting for tonight.
+- **Drop links**: a visitor on your home network can send you files from their phone. What they send waits, unopened, until you accept it, then goes through the virus check into *Drops*.
+- **Share to Stargate** from other apps (once it's installed as an app), and **paste files or screenshots** into a folder with Ctrl+V.
+- **Send to Stargate** from a computer: `python stargate.py --send` and, on Windows, *Send to › Stargate* in File Explorer.
+- **Notifications when work finishes** (per browser, off until you turn them on), in fixed words that never name a file.
+- **A green check on Transfers** when every file of a job matched its original's fingerprint.
+- **Similar photos** on the Search page: bursts and near-identical shots in sets, with the sharpest suggested to keep and the rest one tap from the Trash (needs smart search).
+- **Older versions of a file**: a file replaced or saved over on the hub (Replace, a wormhole, the text editor, the network drive) keeps the one before for 30 days, listed in Info with **Put back**.
+- **A device that changes lots of files is paused**: 200 saves over, renames or deletes in 5 minutes over the network drive, and that device's drive can only read until you allow it again (PIN).
+- **On this day** on the home page: photos and videos taken on today's date in earlier years.
+- **Places** (off until you turn it on): photos grouped by the town they were taken in, named on the hub from its own list of towns, under Search › Places.
+- **Text in photos and scans** (off until you turn it on): search finds the words in screenshots, receipts, signs and scanned PDFs, read on the hub itself by a small text model it downloads once (about 115 MB). Info on a photo shows its words, with **Copy the text**.
+- **Only one copy** on the Storage page: which folders have files on one disk only, with **Back up…** to start a wormhole from there.
+- **Friends** (off until you turn it on): send files and folders straight to a friend who also runs Stargate, over the internet, hub to hub. Make a friend code, they paste it, and you can send each other things with right-click › *Send to a friend*. Nothing is copied until they press **Accept**, every file is virus-checked, and a transfer that stops picks up where it stopped. One of you runs a small relay that introduces the hubs; no outside service is used. Needs Stargate's build of the iroh library (see `tools/iroh_build/`).
+- **Troubleshooting**: [docs/troubleshooting.md](docs/troubleshooting.md), organised by what you see.
+- For developers: the tests run on GitHub for Windows, macOS and Linux; the page script is split over several files, and guest links and `--send` have their own modules.
+
 ## v17.30 (2026-12-21): a clean public start
 
 - **A README with pictures.** Screenshots of the Starmap, folders, the viewer, the Timeline, search and the phone layout, plus diagrams of how the pieces connect. The full user guide moved to [docs/guide.md](docs/guide.md).

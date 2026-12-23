@@ -5,5 +5,11 @@
   "display": "standalone",
   "background_color": "#111318",
   "theme_color": "#155dfc",
+  "share_target": {
+    "action": "/share-in",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": { "title": "title", "text": "text", "url": "url", "files": [{ "name": "files", "accept": ["*/*"] }] }
+  },
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }, { "src": "/icon-tile.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }]
 }
