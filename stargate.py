@@ -5569,6 +5569,9 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
         DIRSIZE.invalidate(os.path.dirname(full))
         rel = str(data.get("path", "")).strip("/")
         COLL.moved((share, rel), (share, "/".join(p for p in (rel.rpartition("/")[0], name) if p)))
+        # A rename right after starring can beat the background fingerprint
+        # (it looked for the old name): ask again at the new one.
+        fingerprint_refs(COLL.unhashed(share, "/".join(p for p in (rel.rpartition("/")[0], name) if p)))
         if VERSIONS:
             VERSIONS.follow(share, rel, "/".join(p for p in (rel.rpartition("/")[0], name) if p))
         self.send_json({"ok": True, "name": name})
