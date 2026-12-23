@@ -55,6 +55,12 @@ jobs:
           git checkout -q FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$IROH_FFI_COMMIT"
           git apply ../sg/tools/iroh_build/relay-trust-roots.patch
+      # Homebrew's Python on the Mac runners refuses pip installs, so use
+      # GitHub's own Python there and on Windows (the Linux containers have theirs).
+      - uses: actions/setup-python@v5
+        if: matrix.container == ''
+        with:
+          python-version: "3.12"
       - name: Rust
         shell: bash
         run: |
@@ -67,7 +73,7 @@ jobs:
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           rustup target add ${{ matrix.target }}
-          PY=python3; command -v $PY >/dev/null || PY=python
+          PY=python
           [ -x /opt/python/cp312-cp312/bin/python ] && PY=/opt/python/cp312-cp312/bin/python
           $PY -m pip install "maturin==$MATURIN_VERSION"
           cd ffi
