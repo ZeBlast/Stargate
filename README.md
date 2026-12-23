@@ -58,7 +58,7 @@ The same program (`stargate.py`, Python) runs on every computer. One of them is 
 
 You need **Python 3.11 or newer** on Windows, macOS or Linux.
 
-1. **Start it.** Download Stargate and run `start-windows.bat` (Windows), `start.command` (Mac) or `./start.sh` (Linux). The first start installs a few pinned, hash-checked packages, then opens Stargate in your browser.
+1. **Start it.** Download `stargate.zip` from the [latest release](https://github.com/ZeBlast/Stargate/releases/latest), unzip it and run `start-windows.bat` (Windows), `start.command` (Mac) or `./start.sh` (Linux). The first start installs a few pinned, hash-checked packages, then opens Stargate in your browser.
 2. **Make this computer the hub** on the PC that's usually on. Write down the PIN it shows.
 3. **Pair your phone.** Open **Menu › Pair a shuttle**, press **Show a pairing code** and scan it with your phone.
 4. **Choose your folders** under **Menu › This computer › Shared folders**. A new hub shares only its own upload folder until you add more.

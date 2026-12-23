@@ -551,7 +551,7 @@ The hub also renews its own HTTPS certificate by itself (checked every hour, ren
 
 ## Updating Stargate
 
-Stargate never checks for updates by itself. Menu › This computer › **Updates**: type a folder (for example a USB stick holding `stargate.zip` and `stargate.zip.sig`) or an `https://` address of a release `.zip`, and press **Check for updates**. A release is installed only if its signature matches the release key of the copy you already have, and it never touches your settings, keys or cache. **Install and restart** keeps the version it replaces, so **Roll back** puts it back in one go. A release that needs different helper packages has to be unzipped into a new folder instead (the page says so).
+Stargate never checks for updates by itself. Menu › This computer › **Updates**: type a folder (for example a USB stick holding `stargate.zip` and `stargate.zip.sig`) or an `https://` address of a release `.zip`, and press **Check for updates**. To follow the published releases, use `https://github.com/ZeBlast/Stargate/releases/latest/download/stargate.zip`: it always points at the newest one. A release is installed only if its signature matches the release key of the copy you already have, and it never touches your settings, keys or cache. **Install and restart** keeps the version it replaces, so **Roll back** puts it back in one go. A release that needs different helper packages has to be unzipped into a new folder instead (the page says so).
 
 ## Switching which computer is the hub
 
@@ -758,6 +758,7 @@ Stargate's packages are pinned to exact versions in `requirements.txt`, each wit
 | `python stargate.py --remote-approve ID` | (On the hub) let a newly linked remote computer in |
 | `python stargate.py --remote-remove ID` | (On the hub) remove a remote computer's access: its certificate and its tailnet node, both checked |
 | `python stargate.py --remote-status` | (On the hub) show the channel, the tailnet, remote computers and removals |
+| `python tools/make_release.py KEY.pem` | Build `release/stargate.zip` from the current commit, sign it and check the signature against the pinned release key (for whoever publishes releases) |
 | `python tools/verify_release.py stargate.zip` | Check a release's signature (`stargate.zip.sig` beside it) against the release key before installing it |
 | `start-windows.bat --console` | Run the hub with its log in a terminal window instead of in the background (also `start.sh --console`) |
 
