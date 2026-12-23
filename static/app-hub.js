@@ -569,16 +569,27 @@ function smartLine(sm) {
     .concat((sm.offline || []).map((n) => `${esc(n)} is offline: its photos wait`));
   return [esc(sm.message || (sm.state === "ready" ? "Ready" : "Getting ready")), ...waits].join(" · ") + (sm.state === "error" ? " Turn it off and on to try again." : "");
 }
-// While it gets ready or works through the photos, the line keeps up (only the line: the page isn't redrawn).
+// The Text in photos and scans setting's line, the same way.
+function ocrLine(oc, docs) {
+  if (!oc || oc.state === "off") return `Off. Search finds the words in screenshots, receipts, signs and notes${docs ? ", and in scanned PDFs" : ""}. Downloads about 115 MB once; everything stays on this PC.`;
+  const waits = (oc.waiting || []).map((n) => `${esc(n)} needs this version of Stargate`)
+    .concat((oc.offline || []).map((n) => `${esc(n)} is offline: its photos wait`));
+  const pdf = oc.state === "ready" && !docs ? " Scanned PDFs are read too while Search inside documents is on." : "";
+  return [esc(oc.message || (oc.state === "ready" ? "Ready" : "Getting ready")), ...waits].join(" · ") + pdf + (oc.state === "error" ? " Turn it off and on to try again." : "");
+}
+const bgWorking = (x) => !!x && (x.state === "setting up" || (x.state === "ready" && x.done < x.total));
+// While they get ready or work through the photos, the lines keep up (only the lines: the page isn't redrawn).
 function smartWatch(seq) {
   clearTimeout(state.smartTimer);
   state.smartTimer = setTimeout(async () => {
     if (seq !== compSeq || parseHash().page !== "computer") return;
     let s; try { s = await api("/api/local/status"); } catch { return smartWatch(seq); }
-    const t = $("#smartTxt"); if (!t || seq !== compSeq) return;
-    t.innerHTML = smartLine(s.smart);
-    const sm = s.smart || {};
-    if (sm.state === "setting up" || (sm.state === "ready" && sm.done < sm.total)) smartWatch(seq);
+    if (seq !== compSeq) return;
+    const t = $("#smartTxt"), o = $("#ocrTxt");
+    if (!t && !o) return;
+    if (t) t.innerHTML = smartLine(s.smart);
+    if (o) o.innerHTML = ocrLine(s.ocr, s.index_contents);
+    if (bgWorking(s.smart) || bgWorking(s.ocr)) smartWatch(seq);
   }, 3000);
 }
 async function renderComputer() {
@@ -638,6 +649,7 @@ async function renderComputer() {
         ${sw("places", s.places, "Places", s.places ? "Photos are grouped by the town they were taken in (Search › Places). Positions and names stay in this PC's index; nothing is sent anywhere. Turning this off forgets them." : "Off. Turn on to group photos by where they were taken, worked out on this PC from its own list of towns.")}
         ${sw("keep_medium", s.keep_medium, "Keep medium images", s.keep_medium ? "Photos open at once: screen-size copies are kept, encrypted (about 15% of the photos' size). Turning this off deletes them." : "Off. Photos are resized each time you open them.")}
         ${sw("smart", s.smart && s.smart.state !== "off", "Smart search", `<span id="smartTxt">${smartLine(s.smart)}</span>`)}
+        ${sw("ocr", s.ocr && s.ocr.state !== "off", "Text in photos and scans", `<span id="ocrTxt">${ocrLine(s.ocr, s.index_contents)}</span>`)}
         ${sw("client_certs", s.client_certs, "Device certificates", "Anything without its own certificate is refused. Leave on.")}
         ${sw("keep_awake", s.keep_awake, "Keep awake during work", keepAwakeLine(s), !(s.keep_awake_now && s.keep_awake_now.supported) && !s.keep_awake)}
         ${sw("versions", s.versions, "Keep older versions", s.versions ? `A file replaced or saved over keeps the one before for ${s.versions_days || 30} days (Info › Versions)${s.versions_usage && s.versions_usage.count ? `: ${s.versions_usage.count.toLocaleString()} kept, ${fmtSize(s.versions_usage.size)}` : ""}.` : "Off. A replaced file goes to the Recycle Bin instead.")}

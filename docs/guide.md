@@ -179,6 +179,17 @@ Search can also find photos by what they show, not only by their names: type `do
 - How strong a match must be to show: `smart_min` in config.json (default 0.003; higher shows fewer, surer matches).
 - **Similar photos** (a smart search on the Search page) finds sets of photos that look nearly the same and were taken within 15 minutes of each other: bursts, retakes and edited copies. In each set, Stargate suggests the one to keep: the sharpest (measured on the hub's own photos), then the biggest file. Tick **Keep** on any others you want, then **Move the others to the Trash** for one set or **Clean up every set** for all of them. They go to the Trash with Undo, like any delete. How alike photos must be is `similar_min` in config.json (default 0.93; higher finds fewer, closer matches), and how far apart in time `similar_window` (seconds, default 900).
 
+### Text in photos and scans: find the words in pictures
+
+Search can also find the words *inside* pictures: a confirmation code in a screenshot, the shop on a receipt, the name on a sign or a whiteboard, and the text of scanned PDFs. Type the words as usual (`QX7R2P`, `hardware receipt`, `lease oak avenue`); a match shows with the line it was found in, like a document's.
+
+- It's **off until you turn it on**: Menu › This computer › **Text in photos and scans**. Turning it on downloads about 115 MB once (two Python packages, and PaddleOCR's three small text models taken from the RapidOCR package on PyPI, each file checked against a fingerprint kept in Stargate's code) into `.cache/ocr/` in Stargate's folder. Turning it off deletes all of it, and every word it found.
+- Your pictures never leave the PC. The hub reads each one itself, on the processor, and puts the words in its search index (`.secrets/search.db`) beside the file's name. **Info** on a photo shows the words it found, with **Copy the text**.
+- Like smart search, it works only while **nobody is using the PC** and the hub isn't busy. The setting shows how far it has got. A typical photo takes under a second; a full page of small print a few seconds.
+- What it reads: photos and screenshots the viewer opens (JPEG, PNG, WebP, BMP, HEIC) on the hub and on linked computers, which send the hub a 2048 px copy and keep nothing (a linked computer needs this version of Stargate; until then the setting names it). Phones' photos are read once they're backed up to the hub. **Scanned PDFs** on the hub are read too while **Search inside documents** is on, because they're documents: only pages with no text of their own, up to 20 pages per file.
+- It reads printed English and Chinese best, and other languages written in the Latin alphabet mostly, though accents may be lost. Handwriting, very small text and text at a steep angle are often missed, and a word can come out misspelt, so search for a distinctive word or two rather than a whole sentence.
+- The words in photos stay when Search inside documents is turned off (they belong to this setting); a scanned PDF's words go with the rest of the documents' text.
+
 ## Timeline: everything, newest first
 
 **Timeline** in the sidebar shows every file on the hub and on linked computers in one long grid, newest first, with a heading for each day. A photo's date is when it was taken (from the camera's record), anything else's is when it was last changed.

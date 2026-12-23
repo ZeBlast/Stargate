@@ -527,6 +527,11 @@ class SearchIndex:
             if col not in cols:
                 self.db.execute(f"ALTER TABLE files ADD COLUMN {col} {typ}")
         self.db.execute("CREATE INDEX IF NOT EXISTS files_place ON files(place) WHERE place IS NOT NULL")
+        # Text in photos and scans: 0 not read yet, 1 read and no words found,
+        # 2 its words are in the body (a scanned PDF's after its own text).
+        if "ocr" not in cols:
+            self.db.execute("ALTER TABLE files ADD COLUMN ocr INTEGER DEFAULT 0")
+        self.db.execute("CREATE INDEX IF NOT EXISTS files_ocr ON files(ocr, date) WHERE ocr = 0")
         self.fts = None
         for tok in ("trigram", "unicode61"):
             try:
@@ -559,7 +564,7 @@ class SearchIndex:
                 kind = kind_for(fname, is_dir)
                 todo = 0 if (not is_dir and extractable(fname)) else 1
                 if old:
-                    cur.execute("UPDATE files SET size=?, mtime=?, kind=?, ext=?, extracted=?, taken=NULL, date=?, lat=NULL, lon=NULL, place=NULL WHERE id=?",
+                    cur.execute("UPDATE files SET size=?, mtime=?, kind=?, ext=?, extracted=?, taken=NULL, date=?, lat=NULL, lon=NULL, place=NULL, ocr=0 WHERE id=?",
                                 (size, mtime, kind, ext, todo, mtime, old[0]))
                     if self.fts:
                         cur.execute("UPDATE fts SET body='' WHERE rowid=?", (old[0],))
@@ -601,27 +606,118 @@ class SearchIndex:
             return self.db.execute(f"SELECT id, dev, share, path, size, mtime FROM files WHERE extracted=0 AND dev IN ({q}) "
                                    f"ORDER BY mtime DESC LIMIT ?", (*devs, limit)).fetchall()
 
+    # The words Text in photos found in a photo belong to that setting, not to
+    # Search inside documents: they stay when content search is turned off.
+    _PHOTO_WORDS = "SELECT id FROM files WHERE ocr=2 AND kind='photo'"
+
     def clear_text(self):
         """Forget every document's words (content search turned off). Rows
-        are marked unread so the words come back if it's turned on again."""
+        are marked unread so the words come back if it's turned on again.
+        A scanned PDF's words go too, and it's read for them again later."""
         with self.lock:
             if self.fts:
-                self.db.execute("UPDATE fts SET body='' WHERE body != ''")
+                self.db.execute(f"UPDATE fts SET body='' WHERE body != '' AND rowid NOT IN ({self._PHOTO_WORDS})")
             self.db.execute("UPDATE files SET extracted=0 WHERE kind IN ('doc','pdf','sheet','slides','code','text')")
+            self.db.execute("UPDATE files SET ocr=0 WHERE ocr != 0 AND kind != 'photo'")
             self.db.commit()
             self.db.execute("VACUUM")  # so the words aren't left in free pages of search.db
 
     def has_text(self):
+        """Are any documents' words stored (not counting words in photos)?"""
         if not self.fts:
             return False
         with self.lock:
-            return self.db.execute("SELECT 1 FROM fts WHERE body != '' LIMIT 1").fetchone() is not None
+            return self.db.execute(f"SELECT 1 FROM fts WHERE body != '' AND rowid NOT IN ({self._PHOTO_WORDS}) "
+                                   "LIMIT 1").fetchone() is not None
+
+    # ---------------------------------------------------------------- text in photos and scans
+    def ocr_todo(self, devs, exts, pdf_devs=(), limit=32, skip=()):
+        """Files Text in photos hasn't read yet, newest first: photos (by
+        extension) on `devs`, and PDFs on `pdf_devs`, once their own details
+        are read. `skip`: devices and (device, folder) pairs to leave out."""
+        devs = [d for d in devs if d not in skip]
+        pdf_devs = [d for d in pdf_devs if d not in skip]
+        if not devs and not pdf_devs:
+            return []
+        where, args = [], []
+        if devs:
+            where.append(f"(dev IN ({','.join('?' * len(devs))}) AND ext IN ({','.join('?' * len(exts))}))")
+            args += [*devs, *exts]
+        if pdf_devs:
+            where.append(f"(dev IN ({','.join('?' * len(pdf_devs))}) AND ext = 'pdf')")
+            args += pdf_devs
+        pairs = [p for p in skip if isinstance(p, tuple)]
+        sql = (f"SELECT id, dev, share, path, size, mtime, ext FROM files WHERE ocr=0 AND dir=0 AND extracted=1 "
+               f"AND ({' OR '.join(where)})")
+        for d, sh in pairs:
+            sql += " AND NOT (dev=? AND share=?)"
+            args += [d, sh]
+        with self.lock:
+            rows = self.db.execute(sql + " ORDER BY date DESC LIMIT ?", (*args, int(limit))).fetchall()
+        return [{"id": i, "dev": d, "share": sh, "path": p, "size": z, "mtime": m, "ext": e}
+                for i, d, sh, p, z, m, e in rows]
+
+    def ocr_counts(self, devs, exts, pdf_devs=()):
+        """(read, all) of the files Text in photos reads."""
+        where, args = [], []
+        if devs:
+            where.append(f"(dev IN ({','.join('?' * len(devs))}) AND ext IN ({','.join('?' * len(exts))}))")
+            args += [*devs, *exts]
+        if pdf_devs:
+            where.append(f"(dev IN ({','.join('?' * len(pdf_devs))}) AND ext = 'pdf')")
+            args += list(pdf_devs)
+        if not where:
+            return 0, 0
+        with self.lock:
+            n, done = self.db.execute(f"SELECT COUNT(*), SUM(ocr != 0) FROM files WHERE dir=0 AND ({' OR '.join(where)})",
+                                      args).fetchone()
+        return int(done or 0), int(n or 0)
+
+    def set_ocr(self, fid, size, mtime, text):
+        """The words found in one file (only if it hasn't changed since it
+        was picked). A PDF's go after the text it has of its own."""
+        text = re.sub(r"[ \t]+", " ", text or "").strip()
+        with self.lock:
+            cur = self.db.execute("UPDATE files SET ocr=? WHERE id=? AND size=? AND mtime=? AND ocr=0",
+                                  (2 if text and self.fts else 1, fid, size, mtime))
+            if cur.rowcount and text and self.fts:
+                self.db.execute("UPDATE fts SET body=CASE WHEN body='' THEN ? ELSE body || char(10) || ? END WHERE rowid=?",
+                                (text, text, fid))
+            self.db.commit()
+            return bool(cur.rowcount)
+
+    def clear_ocr(self):
+        """Text in photos turned off: every word it found goes. Scanned PDFs
+        are read again for their own text (the words were stored together)."""
+        with self.lock:
+            if self.fts:
+                self.db.execute("UPDATE fts SET body='' WHERE rowid IN (SELECT id FROM files WHERE ocr=2)")
+            self.db.execute("UPDATE files SET extracted=0 WHERE ocr=2 AND kind != 'photo'")
+            self.db.execute("UPDATE files SET ocr=0 WHERE ocr != 0")
+            self.db.commit()
+            self.db.execute("VACUUM")
+
+    def has_ocr(self):
+        with self.lock:
+            return self.db.execute("SELECT 1 FROM files WHERE ocr != 0 LIMIT 1").fetchone() is not None
+
+    def ocr_text(self, dev, share, path):
+        """The words Text in photos found in one file, or None."""
+        if not self.fts:
+            return None
+        with self.lock:
+            r = self.db.execute("SELECT f.kind, fts.body FROM files f JOIN fts ON fts.rowid = f.id "
+                                "WHERE f.dev=? AND f.share=? AND f.path=? AND f.ocr=2", (dev, share, path)).fetchone()
+        return r[1] if r and r[0] == "photo" else None
 
     def set_extracted(self, fid, text, taken, gps=None, place=None):
         lat, lon = (gps[0], gps[1]) if gps else (None, None)
         with self.lock:
-            self.db.execute("UPDATE files SET extracted=1, taken=?, date=COALESCE(?, mtime), lat=?, lon=?, place=? WHERE id=?",
-                            (taken, taken, lat, lon, place, fid))
+            # A document's own text replaces the body, so the words Text in photos
+            # found in its scanned pages (if any) are read again after it.
+            self.db.execute("UPDATE files SET extracted=1, taken=?, date=COALESCE(?, mtime), lat=?, lon=?, place=?, "
+                            "ocr=CASE WHEN ? THEN 0 ELSE ocr END WHERE id=?",
+                            (taken, taken, lat, lon, place, 1 if text else 0, fid))
             if self.fts and text:
                 self.db.execute("UPDATE fts SET body=? WHERE rowid=?", (text, fid))
             self.db.commit()

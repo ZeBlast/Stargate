@@ -206,6 +206,7 @@ def hub_status(sg, h):
         "guard_files": cfg.get("guard_files") or 200, "guard_minutes": cfg.get("guard_minutes") or 5,
         "keep_awake_now": sg.keep_awake().status() if hasattr(sg, "keep_awake") else None,
         "smart": sg.SMART.status() if getattr(sg, "SMART", None) else {"state": "off"},
+        "ocr": sg.OCR.status() if getattr(sg, "OCR", None) else {"state": "off"},
         "client_certs": cfg.get("client_certs", True) is not False,
         "pc_view": cfg.get("pc_view", True) is not False,
         "shares": share_rows(sg, cfg, "hub"),
@@ -374,6 +375,14 @@ def hub_route(h, path, method):
                     sg.start_smart()
                 else:
                     sg.stop_smart()
+            if "ocr" in data:  # on gets it ready; off deletes its downloads and every word it found
+                cfg["ocr"] = bool(data["ocr"])
+                sg.save_cfg()
+                if cfg["ocr"]:
+                    sg.start_ocr()
+                else:
+                    sg.stop_ocr()
+                sg.log_event(h.dev_id, "settings.ocr", "on" if cfg["ocr"] else "off")
             if "autostart" in data:
                 stargate_local.set_autostart(bool(data["autostart"]))
             if "sendto" in data:

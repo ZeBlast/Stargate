@@ -263,7 +263,7 @@ const ACT_WORDS = {
   "handover.approved": "approved a hub switch", "handover.declined": "declined a hub switch", "cloud.enable": "turned Google Drive on or off",
   "proton.enable": "turned Proton Drive sharing on or off", "proton.signin": "signed in to Proton", "proton.signout": "signed out of Proton", "proton.share": "asked for a Proton link", "proton.shared": "made a Proton link", "proton.removed": "removed a Proton link", "proton.expired": "moved an ended Proton link's copy to Proton's trash",
   "cloud.client": "saved the Google sign-in key", "cloud.signin": "started a Google sign-in", "cloud.signout": "signed out of Google", "cloud.folders": "chose Drive folders",
-  "settings.certificates": "changed device certificates", "settings.keep_awake": "changed keep awake", "settings.versions": "changed older versions", "settings.places": "changed Places", "settings.guard": "changed the pause for devices that change lots of files",
+  "settings.certificates": "changed device certificates", "settings.keep_awake": "changed keep awake", "settings.versions": "changed older versions", "settings.places": "changed Places", "settings.ocr": "changed Text in photos", "settings.guard": "changed the pause for devices that change lots of files",
   "file.version_restored": "put an older version back", "guard.paused": "paused a device's network drive (lots of files changed)", "guard.resumed": "allowed a paused device again", "settings.limit": "set a folder limit", "settings.originals": "changed what happens to originals",
   "drive.password": "made a network-drive password", "link.code": "made a link code", "link.phone": "linked the phone's folders", "link.removed": "unlinked a computer",
   "offload.saved": "saved an offload rule", "offload.deleted": "deleted an offload rule", "offload.dry": "dry-ran an offload rule", "offload.approved": "approved an offload rule",
@@ -343,6 +343,7 @@ function viewCacheCard(devs) {
       + (c.medium != null ? row("Medium images", "Screen-size copies of photos, encrypted, so they open at once. Not counted in the limit; made again if cleared.", c.medium,
         c.medium ? clear(d.dev, "medium") : "") : "")
       + (d.me && d.smart ? smartStorage(d, row) : "")
+      + (d.me && d.ocr ? row("Text in photos and scans", "The models that read words in photos. The words themselves are in the search index. Turn it off on This computer to remove both.", d.ocr.bytes, "") : "")
       + `</div>`;
   }
   h += `<h3 class="st-h">Saved files</h3><div class="st-table">`

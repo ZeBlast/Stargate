@@ -760,6 +760,7 @@ table.meta th { text-align: left; font-weight: 400; color: var(--muted-fg); widt
 table.meta td { padding: 7px 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12.5px; }
 table.meta tr + tr { border-top: 1px solid var(--border); }
 table.meta pre { margin: 0; white-space: pre-wrap; font-size: 11px; max-height: 200px; overflow: auto; }
+pre.meta-ocr { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12.5px; max-height: 240px; overflow: auto; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted, transparent); }
 
 /* ------------------------------------------------------------ command palette (shadcn Command / cmdk) */
 .cmdk { position: fixed; inset: 0; z-index: 90; background: var(--overlay); display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; animation: fade-in .12s ease-out; }

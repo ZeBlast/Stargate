@@ -53,10 +53,10 @@ def read_exact(f, n):
     return buf
 
 
-def read_frame(f):
+def read_frame(f, max_payload=None):
     """(header dict or the raw bytes if they weren't JSON, payload)."""
     hl, pl = struct.unpack(">II", read_exact(f, 8))
-    if hl > MAX_HEADER or pl > MAX_PAYLOAD:
+    if hl > MAX_HEADER or pl > (max_payload or MAX_PAYLOAD):
         raise ValueError("frame too large")
     head = read_exact(f, hl)
     payload = read_exact(f, pl)

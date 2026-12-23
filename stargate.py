@@ -55,6 +55,7 @@ import urllib.parse
 from stargate_link import LinkAgent, LinkBroker, LinkError, LinkOffline
 import stargate_search
 import stargate_smart
+import stargate_ocr
 import stargate_clip
 import stargate_view
 import stargate_cloud
@@ -273,6 +274,9 @@ def default_config():
         # Places (see docs/guide.md): where each photo was taken, named on the hub
         # from Stargate's own list of towns. Off until you turn it on.
         "places": False,
+        # Text in photos and scans (see docs/guide.md): search finds the words in
+        # photos and screenshots, read on this PC. Off until you turn it on.
+        "ocr": False,
         "versions": True,
         "versions_days": stargate_versions.DEFAULT_DAYS,
         "versions_per_file": stargate_versions.DEFAULT_PER_FILE,
@@ -6720,6 +6724,7 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
                 "cache": viewcache().sizes() if dev == "hub" else rep.get("cache"),
                 "saved": inbox_bytes() if dev == "hub" else None,
                 **({"smart": SMART.usage()} if dev == "hub" and SMART else {}),
+                **({"ocr": OCR.usage()} if dev == "hub" and OCR else {}),
             })
         for d in out:
             d["history"] = HISTORY.get(d["dev"]) if HISTORY else {}
@@ -7496,11 +7501,11 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
             meta = LINKS.call_json(ls[0], "meta", {"share": ls[1], "path": rel})
             meta["purgeable"] = False
             meta["remote"] = True
-            return self.send_json(meta)
+            return self.send_json({**meta, **ocr_text_of(ls[0], ls[1], rel)})
         full = resolve(share, rel)
         if not os.path.isfile(full):
             raise FileNotFoundError
-        self.send_json(read_metadata(full))
+        self.send_json({**read_metadata(full), **ocr_text_of("hub", share, rel)})
 
     def api_purge(self):
         data = self.read_json()
@@ -8806,6 +8811,150 @@ def stop_smart():
             SMART_LAST.start()
         else:
             stargate_smart.remove_files(DATA_DIR, SECRETS_DIR)
+
+
+# ================================================================ text in photos and scans
+
+OCR = None       # Text in photos, when it's turned on (stargate_ocr.Ocr)
+OCR_SWITCH = threading.Lock()
+OCR_LAST = None  # the thread removing the Ocr last turned off: a new one waits for it
+
+
+def ocr_devices():
+    """(computers whose photos are read, computers whose PDFs are read).
+    Photos: the hub and linked computers (not phones, whose photos reach the
+    hub by backup, nor Drive). Scanned PDFs: the hub's own, and only while
+    Search inside documents is on, since they're documents."""
+    links = [l["id"] for l in (LINKS.summary(include_cloud=False) if LINKS else []) if not l.get("phone")]
+    return ["hub"] + links, (["hub"] if CFG.get("index_contents") else [])
+
+
+def ocr_link_state(dev):
+    links = {l["id"]: l for l in (LINKS.summary(include_cloud=False) if LINKS else [])}
+    if dev not in links or links[dev].get("phone"):
+        return "gone"
+    if not links[dev]["online"]:
+        return "offline"
+    return "ok"
+
+
+def ocr_hub_image(e):
+    """One of the hub's photos at reading size: the screen-size copy (2048 px)
+    if the hub keeps one, else the original (HEIC through the viewer's decoding)."""
+    root = (CFG.get("_shares") or {}).get(e["share"])
+    if not root:
+        return None
+    full = os.path.join(root, *e["path"].split("/"))
+    if os.path.splitext(full)[1].lower() not in PREVIEWABLE:
+        raise ValueError("not a photo the hub can decode")
+    if not os.path.isfile(full):
+        return None
+    try:
+        if has_medium(full):
+            data = viewcache().get("medium", medium_name(full))
+            if data:
+                return data
+    except OSError:
+        pass
+    if os.path.splitext(full)[1].lower() in RAW_EXT | HEIF_EXT:
+        return image_bytes(full, stargate_ocr.SIDE, 92)
+    return full
+
+
+def ocr_hub_pdf(e):
+    root = (CFG.get("_shares") or {}).get(e["share"])
+    if not root or e["dev"] != "hub":
+        return None
+    full = os.path.join(root, *e["path"].split("/"))
+    return full if os.path.isfile(full) else None
+
+
+def ocr_remote_image(e):
+    """A linked computer's photo at reading size: the hub's screen-size copy
+    of it if it keeps one, else a 2048 px copy that computer makes. A computer
+    whose Stargate only makes small copies (512 px, too small to read) says
+    nothing of the size: ValueError("old"), and its photos wait."""
+    lid, share = e["dev"], f"@link:{e['dev']}:{e['share']}"
+    try:
+        name = "r" + stargate_cache.ViewCache.name_of("rm", PREVIEW_PX, share, e["path"], e["size"], e["mtime"])
+        data = viewcache().get("medium", name)
+        if data:
+            return data
+    except Exception:  # noqa: BLE001 - none kept
+        pass
+    p = LINKS.call(lid, "smallcopy", {"share": e["share"], "path": e["path"], "px": stargate_ocr.SIDE})
+    try:
+        data = p.rfile.read(p.length)
+        p.consumed = len(data) == p.length
+    finally:
+        p.done.set()
+    st = int(p.meta.get("status", 200))
+    if st == 415:
+        raise ValueError("not a photo there")
+    if st != 200 or not p.consumed:
+        raise OSError(f"the linked computer answered {st}")
+    if int(p.meta.get("px") or 0) < stargate_ocr.SIDE:
+        raise ValueError("old")
+    return data
+
+
+def ocr_text_of(dev, share, path):
+    """{"text_in_photo": the words Text in photos read in it} for Info, or {}."""
+    try:
+        t = SEARCH.ocr_text(dev, share, path) if SEARCH else None
+    except Exception:  # noqa: BLE001 - Info shows the rest
+        t = None
+    return {"text_in_photo": t} if t else {}
+
+
+def ocr_hooks():
+    import types
+
+    def todo(limit, skip):
+        devs, pdfs = ocr_devices()
+        return SEARCH.ocr_todo(devs, stargate_ocr.PHOTO_EXT, pdfs, limit, skip) if SEARCH else []
+
+    def counts():
+        devs, pdfs = ocr_devices()
+        return SEARCH.ocr_counts(devs, stargate_ocr.PHOTO_EXT, pdfs) if SEARCH else (0, 0)
+    return types.SimpleNamespace(
+        todo=todo, counts=counts,
+        save=lambda r, text: SEARCH.set_ocr(r["id"], r["size"], r["mtime"], text) if SEARCH else None,
+        hub_image=ocr_hub_image, hub_pdf=ocr_hub_pdf, remote_image=ocr_remote_image,
+        link_state=ocr_link_state, link_name=smart_link_name,
+        busy=scrub_should_wait, idle_seconds=idle_seconds, fullscreen=fullscreen_app,
+        submit=lambda fn: stargate_queue.QUEUE.submit("ocr", fn, prio=MEDIUM_PRIO + 6).wait())
+
+
+def start_ocr():
+    """On the hub, when it's turned on (again, after an error). Off,
+    anything a turn-off couldn't delete then (a file Windows still held) goes now."""
+    global OCR, OCR_LAST
+    if IS_HUB and not CFG.get("ocr") and OCR is None and os.path.isdir(stargate_ocr.ocr_dir(DATA_DIR)):
+        threading.Thread(target=stargate_ocr.remove_files, args=(DATA_DIR,), daemon=True).start()
+    with OCR_SWITCH:
+        if OCR is not None and OCR.state == "error":
+            OCR.stop()
+            OCR_LAST, OCR = OCR.thread, None
+        if IS_HUB and CFG.get("ocr") and not CFG.get("_away") and OCR is None:
+            OCR = stargate_ocr.Ocr(DATA_DIR, CFG, ocr_hooks(), after=OCR_LAST)
+            OCR.start()
+        return OCR
+
+
+def stop_ocr():
+    """Turned off: the worker stops; the models and packages go, and every
+    word it found leaves the search index."""
+    global OCR, OCR_LAST
+    with OCR_SWITCH:
+        oc, OCR = OCR, None
+        if oc is not None:
+            OCR_LAST = threading.Thread(target=oc.remove_all, name="stargate-ocr-off", daemon=True)
+            OCR_LAST.start()
+        else:
+            stargate_ocr.remove_files(DATA_DIR)
+    if SEARCH:
+        SEARCH.clear_ocr()
 HASHES = None    # file fingerprints (stargate_jobs.HashCache), set up on first use
 JOBS = None      # the transfer queue
 UPLOADS = None   # resumable uploads in progress
@@ -11827,6 +11976,9 @@ def main():
         if not CFG.get("index_contents") and SEARCH.has_text():
             SEARCH.clear_text()  # content search was turned off: the words go too
             print("  Search: removed document text from the index (content search is off).")
+        if not CFG.get("ocr") and SEARCH.has_ocr():
+            SEARCH.clear_ocr()  # Text in photos was turned off: its words go too
+            print("  Search: removed the words read from photos (Text in photos is off).")
         threading.Thread(target=search_reader, name="stargate-search", daemon=True).start()
     except Exception as e:
         print(f"  ! Search index unavailable ({e}); searching folders directly instead.")
@@ -11842,6 +11994,7 @@ def main():
         threading.Thread(target=scrub_loop, name="stargate-scrub", daemon=True).start()
         threading.Thread(target=medium_backfill, name="stargate-medium", daemon=True).start()
         start_smart()
+        start_ocr()
         threading.Thread(target=watch_config, name="stargate-config", daemon=True).start()
         global CLOUD, PROTON
         CLOUD = make_cloud()

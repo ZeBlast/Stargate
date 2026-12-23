@@ -157,6 +157,8 @@ class WorkerClient:
     itself when idle; that's not a death. A worker that ends during a request
     is started once more and the request repeated; ending again raises WorkerDied."""
 
+    label = "smart search"
+
     def __init__(self, db, models, engine="card", idle=600, site=None, env=None, log=None):
         self.db, self.models, self.engine, self.idle, self.site = db, models, engine, idle, site
         self.env = env or {}
@@ -168,9 +170,12 @@ class WorkerClient:
         self.closed = False  # turned off: a search still on its way starts no new worker
         self.lock = threading.Lock()
 
-    def _start(self):
-        args = [sys.executable, os.path.abspath(worker.__file__), "--db", self.db, "--models", self.models,
+    def _args(self):
+        return [sys.executable, os.path.abspath(worker.__file__), "--db", self.db, "--models", self.models,
                 "--engine", self.engine, "--idle", str(self.idle)]
+
+    def _start(self):
+        args = self._args()
         if self.site:
             args += ["--site", self.site]
         err = open(self.log, "ab") if self.log else subprocess.DEVNULL
@@ -194,7 +199,7 @@ class WorkerClient:
 
     def _once(self, head, payload, timeout):
         if self.closed:
-            raise WorkerDied("smart search was turned off")
+            raise WorkerDied(f"{self.label} was turned off")
         if self.proc is None or self.proc.poll() is not None:
             self._kill()
             self._start()  # first use, or it went quiet and left: not a death
@@ -203,7 +208,7 @@ class WorkerClient:
             reply = self.replies.get(timeout=timeout)
         except queue.Empty:
             self._kill()
-            raise TimeoutError("the smart search worker didn't answer in time")
+            raise TimeoutError(f"the {self.label} worker didn't answer in time")
         except OSError:
             reply = None
         if reply is None:
@@ -214,25 +219,25 @@ class WorkerClient:
 
     def _call(self, head, payload=b"", timeout=120, wait=None):
         if not self.lock.acquire(timeout=-1 if wait is None else wait):
-            raise TimeoutError("the smart search worker is busy")
+            raise TimeoutError(f"the {self.label} worker is busy")
         try:
             for attempt in (1, 2):
                 try:
                     h, body = self._once(head, payload, timeout)
                 except EOFError:
                     if attempt == 2:
-                        raise WorkerDied("the smart search worker stopped")
+                        raise WorkerDied(f"the {self.label} worker stopped")
                     continue
                 self.deaths = 0 if attempt == 1 else self.deaths
                 if not isinstance(h, dict):
-                    raise EngineError("the smart search worker gave a broken answer")
+                    raise EngineError(f"the {self.label} worker gave a broken answer")
                 return h, body
         finally:
             self.lock.release()
 
     def _ok(self, h):
         if not h.get("ok"):
-            raise EngineError(h.get("error") or "the smart search worker refused")
+            raise EngineError(h.get("error") or f"the {self.label} worker refused")
         return h
 
     def raw(self, head, payload):

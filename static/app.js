@@ -3176,6 +3176,10 @@ function renderInfo(entry, meta) {
     html += `<h3 class="meta-title${g.warn ? " warn" : ""}">${esc(g.title)}</h3><table class="meta">` +
       g.rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${g.pre ? `<pre>${esc(v)}</pre>` : esc(v)}</td></tr>`).join("") + `</table>`;
   }
+  if (meta.text_in_photo) {
+    html += `<h3 class="meta-title">Text in this photo</h3><pre class="meta-ocr" id="infoOcr">${esc(meta.text_in_photo)}</pre>
+      <p><button class="btn small" id="ocrCopy">${ICONS.copy || ""}Copy the text</button></p><p class="hint">Read on the hub by Text in photos, so search can find it. It may have mistakes.</p>`;
+  }
   if (meta.has_private && meta.purgeable) {
     html += `<p><button class="btn danger" id="purgeBtn">Purge hidden details from this file</button></p>
       <p class="hint">Removes location, camera, dates and app data from the file on your PC. The picture itself isn't touched. This can't be undone.</p>`;
@@ -3188,6 +3192,11 @@ function renderInfo(entry, meta) {
   const body = $("#sheetBody");
   body.innerHTML = html;
   if (body.querySelector("#infoVersions")) loadVersions(entry);
+  const oc = body.querySelector("#ocrCopy");
+  if (oc) oc.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(meta.text_in_photo); toast("Copied the text.", { type: "success" }); }
+    catch { toast("Couldn't copy here. Select the text and copy it instead."); }
+  });
   const btn = body.querySelector("#purgeBtn");
   if (btn) btn.addEventListener("click", async () => {
     if (!await confirmDialog("Purge hidden details?", `This permanently removes location, camera and app details from “${entry.name}” on your PC. The picture itself isn't changed.`, "Purge", true)) return;
