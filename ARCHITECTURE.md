@@ -10,6 +10,11 @@ Your files travel only over your home network. The hub goes online only for thin
 
 A **remote computer** (see "Remote computers over an outbound channel" below), such as a cloud VM, dials out to the hub over a tailnet and is then a linked computer with one read-only folder and one deposit-only Inbox. It's off by default; when it's on, the hub listens for it on its tailnet address only, and the home-network listener stays home-only.
 
+## Where the code is
+
+- **`stargate.py`** is the hub (and, with `--service`, a linked computer's agent): settings, state, the HTTP handler and most routes. Parts with a clear edge live in their own `stargate_*.py` modules. Most are plain helpers that know nothing of the hub; a few, like `stargate_control.py`, `stargate_guests.py` (guest and drop links, their records and the `/g/` routes, as a mixin of `Handler`) and `stargate_send.py` (`--send`), reach the hub's state through `sg`, the `stargate` module, which they're given (`stargate_guests.bind`, or passed in). New parts follow that pattern, one subject per module.
+- **The page script** is `static/app.js` and the files that continue it, which `index.html` loads in this order: `app.js` (the core: dialogs, folders, the viewer, uploads, transfers, the file manager), `app-storage.js`, `app-sharing.js`, `app-manage.js`, `app-hub.js`, `app-timeline.js`, then `app-start.js`, which starts the page. They're plain scripts sharing one global scope, like one file: a later file may use anything an earlier one defines, and nothing runs `boot()` until all are loaded. Each file's first lines say what's in it. Tests that check the page read them all together (`hubtest.page_script()`).
+
 ## Privacy: what stays where
 
 The goal is that your files, and facts *about* your files, never reach an outside service or anyone else on your network.
@@ -87,6 +92,15 @@ How cleaning works, for Share and Purge:
 - **It ends on time, even mid-download.** Each guest request checks the link is still live, and long transfers (file streaming, linked-computer files and ZIPs) check again between pieces and stop when it expires or is stopped from Devices.
 - Guests must be on the home network like everyone else (`lan_only`), and making, opening and stopping a link goes in the activity log.
 - **One-time links.** `once: true` on `/api/guests/new` makes a link for one file or one folder (not albums). `POST /g/api/open` claims it atomically under the state lock (`guest_claim`): the first browser gets the cookie; any later open with the same secret gets 410 and a `guest.refused` log line, except the same browser presenting its own cookie (a reload). A file link's scope is that one path (`scope.file`); it ends (`guest_spent`, logged `guest.spent`) when a `?dl` GET of it returns having sent through to the end of the file (no `Range`, or an open-ended one), so a dropped download can be retried and a player's partial reads don't use it up. A folder link forces the ZIP on, refuses single-file `?dl` saves (403), and ends when its ZIP finishes streaming. The expiry still applies to both.
+
+### Drop links (visitors send files to the hub)
+
+`/api/guests/new` with `drop: true` (PIN, full devices only) makes a guest record whose scope is `{"drop": true}` and which carries a `drop` object: the destination folder (`Drops/<label> <date>` inside the hub's `upload_share`), the size allowance (100 MB, 1 GB or 5 GB), `auto`, and the list of files sent.
+- Opening it works like a one-time link: the first browser claims it (`guest_claim`); any other gets 410.
+- `guest_allows` refuses every path for a drop record, so `/g/api/list`, `/g/f/…`, ZIPs and live updates answer 404: the visitor sees only the names and sizes of what they sent (`/g/api/info`).
+- `POST /g/api/drop` takes one file as the request body (name in `X-Name`, URL-encoded, reduced to a plain file name with `safe_filename`). The size is checked against what's left *before* anything is read, and again under the state lock afterwards; the hub's free-space rules apply. The file is written under `<landing_dir>/_drops/<link id>/<random id>` with its SHA-256, and is never opened or listed there. `POST /g/api/drop/done` ends sending.
+- `POST /api/guests/drop` (PIN) accepts or declines everything waiting. Accepting moves each file into a landing-zone slot and submits it with the fingerprint it arrived with (`kind: "drop"`, `from: "guest:<id>"`), so it is virus-checked and checked against that fingerprint before `landing_deliver` places it. Declining deletes the files unopened. With `auto` the same happens as each file arrives.
+- A drop record is kept after it expires (or is stopped) while files still wait, so they can still be accepted; the visitor is out at once either way. Up to 500 files per link.
 
 ## Device certificates (mutual TLS)
 

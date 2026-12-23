@@ -18,6 +18,23 @@ sys.path.insert(0, APP)
 
 PIN = "482913"
 
+
+def page_scripts():
+    """The page script's files, in the order index.html loads them (app.js first)."""
+    import re
+    with open(os.path.join(APP, "static", "index.html"), encoding="utf-8") as f:
+        html = f.read()
+    return [n for n in re.findall(r'<script src="/([\w.-]+\.js)"></script>', html) if n.startswith("app")]
+
+
+def page_script():
+    """All of the page script, as one text (app.js and the files that continue it)."""
+    out = []
+    for n in page_scripts():
+        with open(os.path.join(APP, "static", n), encoding="utf-8") as f:
+            out.append(f.read())
+    return "\n".join(out)
+
 # A stand-in virus scanner (config "scanner" accepts any command): exit 1 =
 # threat if the file contains the marker, 2 = "couldn't scan" if it contains
 # the other marker, 0 = clean.

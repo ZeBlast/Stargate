@@ -79,6 +79,11 @@ import stargate_control
 import stargate_queue
 import stargate_health
 import stargate_autobackup
+import stargate_power
+import stargate_guests  # guest and drop links: records and the /g/ routes
+from stargate_guests import (DROP_MAX_FILES, DROP_SIZES, GUEST_CHOICES, MAX_GUESTS, drop_held, drop_hold_dir,
+                             drop_public, drop_release, guest_allows, guest_claim, guest_expiry, guest_keep, guest_ok,
+                             guest_spent, guest_target, guest_update, guests_all, guests_live, revoke_guest)  # noqa: F401
 import stargate_live
 import stargate_incoming
 from stargate_opening import OPENING, Tracked
@@ -255,6 +260,10 @@ def default_config():
         # "trash" (Recycle Bin, the default) or "delete".
         "offload_rules": [],
         "originals": {},
+        # Keep awake (see docs/guide.md): while transfers, wormholes or an automatic
+        # backup are running or waiting for tonight, ask the PC not to go to sleep by
+        # itself. Off until you turn it on under This computer.
+        "keep_awake": False,
     }
 
 
@@ -2630,6 +2639,7 @@ STEPUP_PATHS = {
     "/api/pair/new", "/api/devices/revoke", "/api/devices/rename", "/api/devices/role", "/api/devices/clip",
     "/api/access",  # folder access per device
     "/api/activity", "/api/activity/clear", "/api/trash/purge", "/api/trash/empty", "/api/guests/new",
+    "/api/guests/drop",  # accepting files a visitor sent
     "/api/offload/ack", "/api/links/new", "/api/links/remove",
     "/api/remote/new", "/api/remote/approve", "/api/remote/remove",
     "/api/drive/password", "/api/landing/release", "/api/handover/approve", "/api/offload/originals",
@@ -2897,15 +2907,6 @@ def list_entries(share, rel):
     return entries
 
 
-# ================================================================ guest links
-# A guest link opens one folder (or one album) for a visitor's phone,
-# read-only, until it expires: not a paired device, no PIN, nothing else on
-# the hub. The link carries a random secret after "#", so it never reaches
-# a server log; the guest page swaps it for a cookie that only /g/ sees.
-GUEST_CHOICES = {"1h": "1 hour", "tonight": "until tonight", "24h": "24 hours"}
-MAX_GUESTS = 50
-
-
 # Codes used in the last 10 minutes, so the docking page can show
 # which device just docked. In memory only.
 DOCKED = {}
@@ -2916,107 +2917,6 @@ def dock_note(pid, name, role):
     for k in [k for k, v in DOCKED.items() if now - v["at"] > 600]:
         DOCKED.pop(k, None)
     DOCKED[pid] = {"name": name, "role": role, "at": now}
-
-
-def guest_expiry(choice, now=None):
-    now = now or time.time()
-    if choice == "1h":
-        return now + 3600
-    if choice == "24h":
-        return now + 86400
-    if choice == "tonight":
-        lt = time.localtime(now)
-        end = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 23, 59, 59, 0, 0, -1))
-        return max(end, now + 3600)  # made after 11 pm, "tonight" still gives an hour
-    raise PathError("Choose how long the link works")
-
-
-def guests_all():
-    STATE.reload()
-    return dict(STATE.data.get("guests") or {})
-
-
-def guests_live():
-    now = time.time()
-    return {g: v for g, v in guests_all().items() if v.get("exp", 0) > now}
-
-
-def guest_update(gid, rec=None, drop=False, **fields):
-    """Add (rec), change (fields) or remove (drop) a guest link; expired
-    ones are cleared out on the way."""
-    with STATE.lock:
-        STATE.reload(force=True)
-        now = time.time()
-        g = {k: v for k, v in (STATE.data.get("guests") or {}).items() if v.get("exp", 0) > now}
-        if rec is not None:
-            g[gid] = rec
-        elif drop:
-            found = g.pop(gid, None) is not None
-        elif gid in g:
-            g[gid].update(fields)
-        STATE.data["guests"] = g
-        STATE.save()
-        return found if drop else True
-
-
-def revoke_guest(gid, by=None):
-    v = guests_all().get(gid)
-    if guest_update(gid, drop=True) and v:
-        LIVE.close_owner(("guest", gid))
-        log_event(by, "guest.revoked", v.get("label", ""), id=gid)
-        return True
-    return False
-
-
-def guest_claim(gid):
-    """A one-time link is opened by one browser only. True if this
-    call is the one that claimed it."""
-    with STATE.lock:
-        STATE.reload(force=True)
-        v = (STATE.data.get("guests") or {}).get(gid)
-        if not v or v.get("claimed"):
-            return False
-        v["claimed"] = int(time.time())
-        STATE.save()
-        return True
-
-
-def guest_spent(gid, what):
-    """A one-time link's download finished: it stops working."""
-    v = guests_all().get(gid)
-    if v and v.get("once") and guest_update(gid, drop=True):
-        log_event("guest:" + gid, "guest.spent", v.get("label", ""), what=what)
-
-
-def guest_ok(gid):
-    v = guests_all().get(gid)
-    return bool(v) and v.get("exp", 0) > time.time()
-
-
-def guest_allows(v, share, rel):
-    """Is (share, rel) inside what this guest link opens?"""
-    sc = v.get("scope") or {}
-    if any(p in ("", ".", "..") or p.startswith(".") for p in rel.split("/")) and rel:
-        return False
-    if "album" in sc:
-        a = COLL.album(sc["album"])
-        return bool(a) and any((r.get("share"), r.get("path")) == (share, rel) for r in a["items"])
-    base = sc.get("path", "")
-    if sc.get("file"):  # a one-time link to one file opens that file only
-        return share == sc.get("share") and rel == base
-    return share == sc.get("share") and (not base or rel == base or rel.startswith(base + "/"))
-
-
-def guest_target(v):
-    sc = v.get("scope") or {}
-    if "album" in sc:
-        a = COLL.album(sc["album"])
-        return {"kind": "album", "name": (a or {}).get("name") or "Deleted album"}
-    ls = link_share(sc.get("share", ""))
-    folder = sc.get("path", "").rsplit("/", 1)[-1] or (ls[1] if ls else sc.get("share"))
-    if sc.get("file"):
-        return {"kind": "file", "name": folder, "share": ls[1] if ls else sc.get("share"), "path": sc.get("path", "")}
-    return {"kind": "folder", "name": folder, "share": ls[1] if ls else sc.get("share"), "path": sc.get("path", "")}
 
 
 def zip_plan(items):
@@ -3742,7 +3642,7 @@ def cmd_remote(args):
         print(f"  removed {x['id']} {x.get('name', '')}: certificate {x['cert']}, tailnet node {x.get('overlay')}")
 
 
-class Handler(http.server.BaseHTTPRequestHandler):
+class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def send_response(self, code, message=None):
@@ -3920,6 +3820,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.close_connection = True
                 return self.error_json(421, "Unknown host name")
             path, q = self.parsed()
+            if path == "/share-in" and method == "POST":
+                # The share sheet, when the page's service worker isn't running
+                # yet: nothing is read or kept; the page says to try again.
+                self.drain()
+                self.close_connection = True
+                self.send_response(303)
+                self.send_header("Location", "/#/share")
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return None
             if method in ("POST", "PUT") and not self.same_origin_write():
                 self.drain()
                 return self.error_json(403, "Blocked cross-site request")
@@ -3956,6 +3867,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path.startswith("/api/clip") and self.app_auth():
                 self.dev_id = None
                 return self.clip_route(path, method, "This computer's app", "app")
+            if path == "/api/app/send" and method == "POST" and self.app_auth():
+                # stargate.py --send (or Send to > Stargate) on the hub PC itself
+                self.dev_id = None
+                return self.receive_sent("hub", CFG.get("name") or HOSTNAME)
             if path == "/api/app/signin" and method == "POST" and self.app_auth():
                 # The launcher opens this computer's browser signed in.
                 page = str(self.read_json().get("page") or "")
@@ -4232,6 +4147,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.api_guests()
             if path == "/api/guests/new" and method == "POST":
                 return self.api_guest_new()
+            if path == "/api/guests/drop" and method == "POST":
+                return self.api_guest_drop()
             if path == "/api/guests/revoke" and method == "POST":
                 gid = str(self.read_json().get("id", ""))
                 return self.send_json({"ok": revoke_guest(gid, self.dev_id)})
@@ -5828,7 +5745,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     @staticmethod
     def public_job(j):
-        return {k: v for k, v in j.items() if k not in ("items", "done", "policies", "cancel", "pause", "pkeys")}
+        out = {k: v for k, v in j.items() if k not in ("items", "done", "policies", "cancel", "pause", "pkeys", "fp_ids")}
+        out["verified"] = job_verified(j)
+        return out
 
     def api_jobs(self):
         jobs = [self.public_job(j) for j in JOBS.list()]
@@ -6255,6 +6174,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # The Stargate app on a linked computer syncing its clipboard.
             name = LINKS.name_of(lid)
             return self.clip_route("/api/clip" if path == "/link/clip" else "/api/clip/put", method, name, "link:" + lid)
+        if path == "/link/send":
+            # stargate.py --send (or Send to > Stargate) on a linked computer
+            if channel:
+                self.drain()
+                return self.error_json(403, "A remote computer can't send files to the hub this way")
+            return self.receive_sent(lid, LINKS.name_of(lid))
         if path == "/link/client-certs":
             # Away mode: which device certificates this laptop should accept.
             self.drain()
@@ -6330,6 +6255,52 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.drain()
         return self.error_json(404, "Not found")
 
+    def receive_sent(self, from_id, from_name):
+        """One file from `stargate.py --send` (the body is the file). Like any
+        arrival it goes through the landing zone's virus check, into
+        <upload folder>/From <computer>/<the folders it was in>."""
+        n = int(self.headers.get("Content-Length") or 0)
+        name = safe_filename(urllib.parse.unquote(self.headers.get("X-Name") or ""))
+        sub = [safe_filename(urllib.parse.unquote(x)) for x in (self.headers.get("X-Path") or "").split("/") if x][:20]
+        want = (self.headers.get("X-Sha256") or "").lower()
+        up = CFG.get("upload_share")
+        if not up or up not in (CFG.get("_shares") or {}) or up in (CFG.get("_readonly") or ()) or LANDING is None:
+            self.drain()
+            return self.error_json(409, "The hub's upload folder isn't available")
+        if n <= 0:
+            self.drain()
+            return self.error_json(400, "That file is empty")
+        folder = "/".join(["From " + safe_filename(from_name or "a computer")] + sub)
+        try:
+            space_check(up, folder, n)
+        except NoSpace as e:
+            self.drain()
+            self.close_connection = True
+            return self.error_json(507, str(e))
+        item_id, slot = LANDING.new_slot(name)
+        h, left = hashlib.sha256(), n
+        try:
+            with open(slot, "wb") as f:
+                while left > 0:
+                    chunk = self.rfile.read(min(CHUNK, left))
+                    if not chunk:
+                        raise ConnectionResetError
+                    f.write(chunk)
+                    h.update(chunk)
+                    left -= len(chunk)
+            if want and h.hexdigest() != want:
+                raise Damaged("it changed on the way")
+        except Damaged as e:
+            shutil.rmtree(os.path.dirname(slot), ignore_errors=True)
+            return self.error_json(400, f"Not sent: {e}. Try again.")
+        except BaseException:
+            self.close_connection = True
+            shutil.rmtree(os.path.dirname(slot), ignore_errors=True)
+            raise
+        LANDING.submit(item_id, name, {"share": up, "path": folder}, from_dev=from_id, sha256=h.hexdigest(), kind="send")
+        log_event(from_id, "send.received", name, bytes=n)
+        return self.send_json({"ok": True, "id": item_id, "name": name, "folder": f"{up}/{folder}"})
+
     def api_link_new(self):
         self.drain()
         link_code = make_link_code(LINKS.new_code(), CFG["_port"])
@@ -6338,7 +6309,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # landing zone ------------------------------------------------------
     def api_landing(self):
-        devs = STATE.devices()
+        devs = dict(STATE.devices())
+        for gid, g in guests_all().items():  # files a visitor sent through a drop link
+            if "drop" in g:
+                devs["guest:" + gid] = {"name": f"Visitor ({g.get('label') or 'drop link'})"}
+        if LINKS:
+            for lid in LINKS.links():
+                devs.setdefault(lid, {"name": LINKS.name_of(lid)})
+        devs.setdefault("hub", {"name": CFG.get("name") or "This PC"})
         def where(d):
             if d["share"].startswith("@inbox:"):
                 dev = devs.get(d["share"][7:])
@@ -7306,219 +7284,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_file(src, ctype, head=head, name=os.path.basename(full))
         return self.serve_file(resolve(share, rel), q, head=head)
 
-    # Guest links -----------------------------------------------------
-    def api_guests(self):
-        names = {k: v.get("name") for k, v in STATE.devices().items()}
-        out = [{"id": g, "label": v.get("label", ""), "exp": int(v["exp"]), "zip": bool(v.get("zip")),
-                "once": bool(v.get("once")), "claimed": v.get("claimed"),
-                "created": v.get("created"), "by": names.get(v.get("by"), ""), "opens": v.get("opens", 0),
-                "last": v.get("last"), **guest_target(v)} for g, v in guests_live().items()]
-        out.sort(key=lambda g: g["exp"])
-        return self.send_json({"guests": out, "choices": GUEST_CHOICES})
-
-    def api_guest_new(self):
-        """Owner: a guest link for one folder or one album (PIN)."""
-        data = self.read_json()
-        if len(guests_live()) >= MAX_GUESTS:
-            raise PathError(f"There are already {MAX_GUESTS} guest links. Stop some under Devices first.")
-        exp = guest_expiry(str(data.get("for") or ""))
-        once = bool(data.get("once"))
-        is_file = False
-        if data.get("album") and once:
-            raise PathError("One-time links are for one file or one folder")
-        if data.get("album"):
-            aid = str(data["album"])
-            if not COLL.album(aid):
-                return self.error_json(404, "That album was deleted")
-            scope = {"album": aid}
-        else:
-            share = self.share_of(data.get("share"))
-            if share.startswith("@inbox"):
-                raise PathError("Guest links can't open an Inbox")
-            rel = str(data.get("path", "")).strip("/")
-            ls = link_share(share)
-            if ls:
-                if not LINKS or LINKS.is_cloud(ls[0]):
-                    raise PathError("Guest links work for folders on this hub and linked computers")
-                parent, _, nm = rel.rpartition("/")
-                if once and rel:
-                    ents = LINKS.call_json(ls[0], "list", {"share": ls[1], "path": parent}).get("entries", [])
-                    e = next((e for e in ents if e["name"] == nm), None)
-                    if not e:
-                        raise FileNotFoundError
-                    is_file = not e.get("dir")
-                if not is_file:
-                    LINKS.call_json(ls[0], "list", {"share": ls[1], "path": rel})  # it exists and can be read
-            else:
-                full = resolve(share, rel)
-                is_file = once and os.path.isfile(full)
-                if not is_file and not os.path.isdir(full):
-                    raise PathError("Choose a file or folder" if once else "Choose a folder")
-            scope = {"share": share, "path": rel, **({"file": True} if is_file else {})}
-        gid, tok = secrets.token_hex(5), secrets.token_urlsafe(24)
-        label = re.sub(r"\s+", " ", str(data.get("label") or "")).strip()[:60]
-        rec = {"hash": sha(tok), "scope": scope, "exp": exp, "zip": bool(data.get("zip")) or (once and not is_file),
-               "label": label, "by": self.dev_id, "created": int(time.time()), "opens": 0}
-        if once:
-            rec["once"] = True
-        if not label:
-            rec["label"] = label = guest_target(rec)["name"]
-        guest_update(gid, rec)
-        log_event(self.dev_id, "guest.created", label, id=gid, until=int(exp), zip=rec["zip"], once=once,
-                  **({"album": True} if "album" in scope else {}))
-        scheme = "https" if CFG.get("https") else "http"
-        host = self.headers.get("Host") or ""
-        if host.startswith(("127.", "localhost", "[::1]")):
-            host = base_urls()[0].split("://", 1)[1]
-        url = f"{scheme}://{host}/g/#t={gid}.{tok}"
-        # The same link on the hub's other addresses, in case the
-        # other device can't reach the one above
-        alts = [f"{b}/g/#t={gid}.{tok}" for b in base_urls() if b.split("://", 1)[1] != host]
-        return self.send_json({"id": gid, "url": url, "alts": alts, "svg": qr_svg(url), "exp": int(exp), "label": label,
-                               "once": once, "kind": "file" if is_file else "folder" if "share" in scope else "album"})
-
-    def guest(self):
-        """(id, record) of the guest link behind this request, or (None, None)."""
-        gid, _, tok = (self.cookie("stargate_guest") or "").partition(".")
-        v = guests_all().get(gid) if gid else None
-        if not v or v.get("exp", 0) <= time.time() or not hmac.compare_digest(v.get("hash", ""), sha(tok)):
-            return None, None
-        return gid, v
-
-    def guest_cookie(self, value, max_age):
-        secure = "; Secure" if CFG.get("https") else ""
-        return {"Set-Cookie": f"stargate_guest={value}; Path=/g/; Max-Age={int(max_age)}; HttpOnly; "
-                              f"SameSite=Strict{secure}"}
-
-    def guest_info(self, gid, v):
-        t = guest_target(v)
-        return {"name": v.get("label") or t["name"], "kind": t["kind"], "exp": int(v["exp"]), "zip": bool(v.get("zip")),
-                "once": bool(v.get("once")), "from": CFG["name"]}
-
-    def guest_route(self, path, method, q):
-        """Everything a guest can reach. A guest is never a device: the
-        session cookie is ignored here and nothing outside the link's folder
-        or album can be named."""
-        if path == "/g/" and method in ("GET", "HEAD"):
-            return self.serve_static("/guest.html", head=(method == "HEAD"))
-        ip = self.client_ip()
-        if path == "/g/api/open" and method == "POST":
-            if not LIMITER.allowed(ip):
-                self.drain()
-                return self.error_json(429, "Too many tries. Wait a minute.")
-            gid, _, tok = str(self.read_json().get("t", "")).partition(".")
-            v = guests_all().get(gid) if gid else None
-            if not v or not hmac.compare_digest(v.get("hash", ""), sha(tok)):
-                LIMITER.failed(ip)
-                return self.error_json(404, "This link doesn't work. Ask for a new one.")
-            if v.get("exp", 0) <= time.time():
-                return self.error_json(410, "This link has expired. Ask for a new one.")
-            if v.get("once"):
-                # Only the first browser to open it gets in; the same
-                # browser opening it again (a reload) is let back in.
-                mine, _ = self.guest()
-                if mine != gid and not guest_claim(gid):
-                    log_event("guest:" + gid, "guest.refused", v.get("label", ""), ip=ip, why="already opened")
-                    return self.error_json(410, "This one-time link was already opened on another device. Ask for a new one.")
-                if mine == gid:
-                    return self.send_json(self.guest_info(gid, v))
-            guest_update(gid, opens=v.get("opens", 0) + 1, last=int(time.time()))
-            log_event("guest:" + gid, "guest.opened", v.get("label", ""), ip=ip)
-            return self.send_json(self.guest_info(gid, v),
-                                  extra_headers=self.guest_cookie(f"{gid}.{tok}", v["exp"] - time.time()))
-        if path == "/g/api/leave" and method == "POST":
-            self.drain()
-            return self.send_json({"ok": True}, extra_headers=self.guest_cookie("", 0))
-        gid, v = self.guest()
-        if not v:
-            self.drain()
-            return self.error_json(401, "This link has expired or was stopped. Ask for a new one.")
-        self.alive = lambda: guest_ok(gid)
-        sc = v.get("scope") or {}
-        if path == "/g/api/info" and method == "GET":
-            return self.send_json(self.guest_info(gid, v))
-        if path == "/g/api/live" and method == "GET":
-            # A folder link's page updates as files arrive (not albums or single files)
-            if "album" in sc or sc.get("file"):
-                return self.error_json(404, "Not found")
-            return self.api_live(("guest", gid), still_ok=lambda: guest_ok(gid))
-        if path == "/g/api/live/watch" and method == "POST":
-            data = self.read_json()
-            st = LIVE.get(data.get("id"), ("guest", gid))
-            if not st or "album" in sc or sc.get("file"):
-                return self.error_json(404, "That live stream has ended")
-            share = sc["share"]
-            rel = "/".join(p for p in (sc.get("path", ""), str(data.get("path", "")).strip("/")) if p)
-            if not guest_allows(v, share, rel):
-                return self.error_json(404, "Not found")
-            t = live_target(share, rel)
-            if t is None:
-                LIVE.watch(st, None)
-                return self.send_json({"ok": True, "watching": False})
-            LIVE.watch(st, t, allowed=lambda: guest_ok(gid) and guest_allows(guests_all().get(gid) or {}, share, rel))
-            return self.send_json({"ok": True, "watching": True})
-        if path == "/g/api/list" and method == "POST":
-            data = self.read_json()
-            sub = str(data.get("path", "")).strip("/")
-            if "album" in sc:
-                a = COLL.album(sc["album"])
-                if not a:
-                    return self.error_json(410, "This album was deleted")
-                items = [{k: e.get(k) for k in ("name", "size", "mtime", "kind", "id", "online", "device")}
-                         | {"dir": False} for e in resolve_refs(a["items"]) if e.get("exists")]
-                return self.send_json({"path": "", "entries": items})
-            if sc.get("file"):
-                parent, _, nm = sc.get("path", "").rpartition("/")
-                ents = [e for e in list_entries(sc["share"], parent) if e["name"] == nm and not e.get("dir")]
-                return self.send_json({"path": "", "entries": ents})
-            rel = "/".join(p for p in (sc.get("path", ""), sub) if p)
-            if not guest_allows(v, sc["share"], rel):
-                return self.error_json(404, "Not found")
-            ents = [e for e in list_entries(sc["share"], rel) if not e["name"].startswith(".")]
-            return self.send_json({"path": sub, "entries": ents})
-        if path[:5] in ("/g/f/", "/g/t/", "/g/p/") and method in ("GET", "HEAD"):
-            share, rel = HANDLES.key(path[5:])
-            if not guest_allows(v, share, rel):
-                raise FileNotFoundError
-            saving = path[:5] == "/g/f/" and "dl" in q and method == "GET"
-            if v.get("once") and saving and not sc.get("file"):
-                self.drain()
-                return self.error_json(403, "This one-time link saves everything as one ZIP")
-            if saving and "Range" not in self.headers:
-                log_event("guest:" + gid, "guest.saved", rel.rsplit("/", 1)[-1])
-            q = {k: x for k, x in q.items() if k in ("dl",)}
-            was_closing = self.close_connection
-            out = self.serve_handle(path[2:5], share, rel, q, head=(method == "HEAD"))
-            # A one-time file link ends when its download reaches the
-            # end of the file (a dropped download can be tried again until then)
-            rng = self.headers.get("Range") or ""
-            if v.get("once") and saving and (was_closing or not self.close_connection) and (not rng or re.fullmatch(r"bytes=\d+-", rng.strip())):
-                guest_spent(gid, "file")
-            return out
-        if path == "/g/api/zip" and method == "POST":
-            if not v.get("zip"):
-                self.drain()
-                return self.error_json(403, "The owner didn't allow saving everything as a ZIP")
-            data = self.read_json(limit=256 * 1024)
-            if "album" in sc:
-                a = COLL.album(sc["album"]) or {"items": []}
-                items = [(r["share"], r["path"]) for r in a["items"]]
-            else:
-                subs = [str(p).strip("/") for p in (data.get("paths") or [""])[:5000]]
-                items = [(sc["share"], "/".join(p for p in (sc.get("path", ""), s) if p)) for s in subs]
-                if not all(guest_allows(v, *it) for it in items):
-                    return self.error_json(404, "Not found")
-            plan = zip_plan(items)
-            name = safe_filename(f"{v.get('label') or 'Shared'}.zip") or "Shared.zip"
-            tok = ZIPS.put("guest:" + gid, plan, name)
-            files = [p for p in plan if not p[4]]
-            return self.send_json({"token": tok, "name": name, "files": len(files),
-                                   "bytes": sum(p[3] for p in files)})
-        if path.startswith("/g/z/") and method == "GET":
-            return self.serve_zip(path[5:].split("/", 1)[0], "guest:" + gid, deadline=v["exp"], guest=gid)
-        self.drain()
-        return self.error_json(404, "Not found")
-
     def api_thumbs(self):
         """Many thumbnails in one answer, so a screenful of a big folder
         is one request instead of fifty (a browser asks one server only six
@@ -7780,6 +7545,16 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         sock, addr = super().get_request()
         sock.settimeout(60)
         return sock, addr
+
+    def server_bind(self):
+        # http.server.HTTPServer.server_bind looks up this computer's full
+        # network name (socket.getfqdn), which can hang for half a minute or
+        # more on a Mac or a network with slow reverse DNS. The hub never uses
+        # that name, so bind the socket and skip the lookup.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
 
 
 class TLSServer(Server):
@@ -9376,6 +9151,27 @@ def run_job(job, ctl):
         INDEX.mark_dirty(dev)
 
 
+def fingerprinted(job, f):
+    """File `f` of this job had its copy checked against the original's
+    SHA-256 (or never left its drive). Kept by file, so a file copied again
+    on a retry or resume counts once. The Transfers page shows the job's
+    green check only when every file it placed counts."""
+    ids = job.setdefault("fp_ids", [])
+    key = f["src"] + "|" + f["rel"]
+    if key not in ids:
+        ids.append(key)
+    job["fp"] = len(ids)
+
+
+def job_verified(j):
+    """All or nothing: done, no problems, nothing held back, and every file
+    that was placed matched its original's fingerprint."""
+    r = j.get("results") or {}
+    placed = (j.get("files_done") or 0) - (r.get("skipped") or 0)
+    return bool(j.get("status") == "done" and not j.get("errors") and placed > 0 and not r.get("blocked")
+                and not r.get("held") and (j.get("fp") or 0) >= placed)
+
+
 def job_file(job, ctl, f, existing):
     """Copy or move one file. Returns what happened: placed, replaced,
     kept_both, renamed, identical (already there), skipped, blocked or held."""
@@ -9395,6 +9191,7 @@ def job_file(job, ctl, f, existing):
             ctl.add_bytes(size)
             if move:
                 remove_source(f, job)
+            fingerprinted(job, f)  # the same fingerprint is already there
             return "identical"
     dest = {"share": f["dshare"], "path": f["dpath"], "policy": f["policy"], "new_name": f["new_name"]}
     fs_check(f["dshare"], size)  # e.g. a FAT32 drive can't hold a 5 GB video
@@ -9422,11 +9219,13 @@ def job_file(job, ctl, f, existing):
             storage.SIZES.wrote(folder, size)
             storage.SIZES.wrote(os.path.dirname(src), -size)
             freed(job, f, size)
+            fingerprinted(job, f)  # renamed in place: not a byte was copied
             return outcome
         try:
             with open(src, "rb") as fh:
                 sha = copy_stream(fh.read, tmp, st.st_size, progress=ctl.add_bytes, cancel=ctl.stopped)
-            if CFG.get("verify_copies", True) and sha256_file(tmp) != sha:  # read the copy back from disk
+            checked = CFG.get("verify_copies", True)
+            if checked and sha256_file(tmp) != sha:  # read the copy back from disk
                 raise Damaged("the copy on disk doesn't match the original")
             _, outcome = place_file(tmp, folder, f["name"], f["policy"], f["new_name"] and safe_filename(f["new_name"]),
                                     sha=sha, mtime=st.st_mtime, trash=trash_fn(), hashes=get_hashes())
@@ -9437,6 +9236,8 @@ def job_file(job, ctl, f, existing):
         storage.SIZES.wrote(folder, size)
         if move:
             remove_source(f, job)
+        if checked:
+            fingerprinted(job, f)
         return outcome
     # Between computers: through the landing zone (virus check), with the
     # fingerprint checked on arrival and again at the destination.
@@ -9471,6 +9272,10 @@ def job_file(job, ctl, f, existing):
     st = r.get("status")
     if st != "delivered":
         return "blocked" if st == "blocked" else "held"
+    if not (dst_link and LINKS.is_cloud(dst_link[0])):
+        # Checked against `sha` on the way out of the landing zone, and by the
+        # linked computer as it saved it. (Google Drive gives nothing to check.)
+        fingerprinted(job, f)
     if move:
         remove_source(f, job)
     return r.get("outcome") or "placed"
@@ -10341,7 +10146,8 @@ def autobackup_drive_root(vid):
 def autobackup_start(root, who="hub"):
     def go():
         try:
-            name = autobackup().run(DATA_DIR, root, VERSION)
+            with keep_awake().hold("backup"):
+                name = autobackup().run(DATA_DIR, root, VERSION)
             log_event(who, "backup.auto", name)
         except stargate_autobackup.stargate_backup.BackupError as e:
             log_event(who, "backup.auto_failed", "", error=str(e))
@@ -10965,6 +10771,27 @@ def pipe_fire(p, reason, only=None):
 
 PIPE_BUSY = set()  # pipelines with a start or a folder check in progress
 
+# Keeping the hub PC awake while there's work (stargate_power). Optional:
+# the "keep_awake" setting, off by default.
+KEEP_AWAKE = None
+
+
+def keep_awake():
+    global KEEP_AWAKE
+    if KEEP_AWAKE is None:
+        KEEP_AWAKE = stargate_power.KeepAwake(enabled=bool((CFG or {}).get("keep_awake")))
+    return KEEP_AWAKE
+
+
+def keep_awake_tick():
+    """From the wormhole loop (every 5 s): follows the setting (also when
+    config.json is edited by hand) and what the hub has to do."""
+    ka = keep_awake()
+    ka.set_enabled(bool(CFG.get("keep_awake")))
+    ka.want("transfers", bool(JOBS and JOBS.busy()))
+    ka.want("wormholes", bool(PIPE_PENDING or PIPE_BUSY))
+    ka.tick()
+
 
 def pipe_async(pid, fn, *args):
     """Run fn in the background, one at a time per pipeline, so a slow or
@@ -11085,6 +10912,10 @@ def pipeline_loop():
                 autobackup_tick(now)
             except Exception as e:  # noqa: BLE001 - never stops the wormholes
                 print(f"  ! automatic backup: {e}")
+            try:
+                keep_awake_tick()
+            except Exception as e:  # noqa: BLE001 - never stops the wormholes
+                print(f"  ! keep awake: {e}")
             for p in pipelines():
                 if not p.get("enabled", True) or p.get("paused"):
                     continue
@@ -11426,6 +11257,9 @@ def main():
                     help="put a hub back from a backup file (with Stargate stopped); devices reconnect by themselves")
     ap.add_argument("--replace", action="store_true",
                     help="with --restore: allow replacing a different hub or linked computer (asks you to type it)")
+    ap.add_argument("--send", nargs="+", metavar="FILE",
+                    help="send files (and folders) to the hub, through its virus check: from a linked computer, "
+                         "or on the hub itself into its upload folder. Stargate must be running.")
     ap.add_argument("--service", action="store_true",
                     help="run in the background as started by the Stargate shortcut: the hub, or on any other "
                          "computer the link to the hub plus its page at http://127.0.0.1:8764")
@@ -11433,7 +11267,7 @@ def main():
 
     fresh = not os.path.exists(CONFIG_PATH)
     if (fresh and os.path.exists(LINK_PATH) and not args.service
-            and not (args.link or args.share or args.unlink or args.restore or args.backup)):
+            and not (args.link or args.share or args.unlink or args.restore or args.backup or args.send)):
         # A linked computer whose config.json is gone (a VM
         # rebuilt from a backup of .secrets only) used to start as a brand-new
         # hub, listening on the network: the opposite of what it was. Stop
@@ -11454,6 +11288,9 @@ def main():
         return cmd_restore(args)
     if args.backup:
         return cmd_backup(args)
+    if args.send:
+        import stargate_send
+        sys.exit(stargate_send.cmd_send(sys.modules[__name__], args.send))
     if args.link or args.share or args.unlink:
         return cmd_link(args, fresh)
     link = load_link()
@@ -11693,6 +11530,9 @@ def main():
         print("Stopped from the browser (This computer > Stop Stargate).")
     except KeyboardInterrupt:
         print("Stopped.")
+
+
+stargate_guests.bind(sys.modules[__name__])  # the guest routes reach this module's state as sg
 
 
 if __name__ == "__main__":

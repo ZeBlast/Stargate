@@ -2,6 +2,8 @@
 
 Everything Stargate does, and how to set it up. The [README](../README.md) has the short version.
 
+Something not working? See [Troubleshooting](troubleshooting.md), organised by what you see.
+
 ## 1. Install Python (once)
 
 Stargate needs **Python 3.11 or newer**.
@@ -143,6 +145,7 @@ So someone who picks up your unlocked phone for a minute can look at files, but 
 - **Back where you were.** Closing a photo, or coming back to a folder, scrolls to the last photo you looked at. On a phone, tapping the left or right third of a photo goes back or forward, like a swipe. **Show in folder** (viewer, from search or Favourites) opens the folder that holds the file, on any device.
 - **Guest links.** Right-click a folder (or open an album) and choose **Share with a guest**. Pick how long it works (1 hour, until tonight, 24 hours) and whether they may download everything as a ZIP. You get a QR code and a link. The guest sees only that folder or album, read-only, and nothing else on your hub; they must be on your home network. The link stops by itself at the time you chose, even mid-download, and you can stop it early under **Devices › Guest links**. Photos keep their details, as with any copy.
 - **One-time links**. Right-click a file or a folder and choose **One-time link…**. The first phone or computer to open the link is the only one that can (anyone else gets "already used", and the Activity log notes the try); it stops working as soon as the download finishes, or at the time you chose, whichever is first. A file downloads as itself; a folder can be looked through and then downloads as one ZIP. A download that drops can be tried again from the same device until it completes; a player asking for a part of the file doesn't use it up. Home network only, like every guest link. For sharing beyond your network, see *Sharing beyond home with Proton Drive*.
+- **Drop links: let a visitor send you files.** Under **Devices › Guest links**, press **Ask a visitor for files…**. Pick how long it works, how much they may send (100 MB, 1 GB or 5 GB) and, if you like, a name. They scan the QR code (or open the link) on their phone or laptop, on your home network, and choose files to send; they see only what they sent themselves, never anything on your hub. Only the first device to open the link can use it, and it ends when they press **Done**, at the time you chose, or when you press **Stop**. What they send waits, unopened, until you press **Accept** (or **Decline**, which deletes it unopened) next to the link. Accepted files go through the virus check in the Airlock, like any arrival, into a new folder under **Drops** in your upload folder (for example *Phone uploads › Drops › From Sam 2026-12-22*). Tick **Accept what they send by itself** to skip the waiting step; the virus check still runs. Stopping a link that has files waiting keeps them waiting for you.
 - **Activity log** (sidebar, PIN): what happened on the hub, newest first: pairings and removals, role and clipboard changes, guest links, deletes and restores, landing-zone releases, offload runs, hub handover, Google sign-in and settings. It's kept only on the hub PC (`.secrets/activity.jsonl`, up to about 4 MB) and never sent anywhere. **Clear activity log** starts it fresh (the new log's first line says who cleared it).
 - Phones get the same features with a bottom tab bar (Devices, Search, Transfers, More) and a round upload button.
 
@@ -207,6 +210,10 @@ The certificate, plainly: while it's at home, the laptop asks the hub for a cert
 - **Select several** with Ctrl-click (Cmd on a Mac) and Shift-click, or tick the boxes on a phone.
 - **Drag and drop** files onto a folder or a device in the sidebar. On the same device they move (hold Ctrl to copy); to another device they're copied (hold Shift to move). Drop files from your desktop onto the window to upload them into the folder you're looking at.
 - **Keyboard:** Ctrl+A select all, Ctrl+C / Ctrl+X then Ctrl+V to copy or move into the open folder, Delete, F2 to rename, Enter to open, Esc to clear.
+- **Paste files and screenshots:** copy files in File Explorer or Finder, or take a screenshot, then press Ctrl+V (Cmd+V on a Mac) in an open folder on the Stargate page: they upload into that folder, through the same duplicate check as any upload. A screenshot is named by the time it was pasted (*Screenshot 2026-12-22 14.05.09.png*). If you've copied or cut files inside Stargate, Ctrl+V pastes those first.
+- **Notifications when work finishes:** tick **Menu › Notify me when work finishes** (per browser; the browser asks once whether Stargate may show notifications). While Stargate is in the background you then get a notification when a transfer or a wormhole finishes or needs a look, when your uploads from this device are done, or when another device has sent files. They're in fixed words, like *Transfer finished*: they never name a file, folder, device or wormhole, because a notification can show on a lock screen. Untick it to stop them.
+- **Send to Stargate from a computer:** on Windows, turn on **Send to Stargate** (on the hub: *This computer*; on a linked computer: its own Stargate page). Then right-click files or folders in File Explorer › **Send to** › **Stargate**. On any computer, the same from a terminal: `python stargate.py --send FILE_OR_FOLDER ...`. From a linked computer they go to the hub, into *<upload folder> › From <that computer's name>*; on the hub itself into *From <hub name>*. Folders keep their folders inside; hidden files are left out. Each file is checked against its fingerprint on arrival and goes through the virus check like any other. Stargate must be running on that computer.
+- **Share to Stargate from another app:** once Stargate is installed as an app on a phone or computer (the browser's *Install* or *Add to Home screen*), it shows up in the share sheet. Share photos or files to it and Stargate opens with them ready to upload to the folder you last had open (or your upload folder). Shared text or a link can go on **Portals**. What you share is held only in the browser's memory until the page takes it, never on disk. If Stargate says *Nothing arrived*, open it once, then share again.
 - Deleting always sends files to the **Recycle Bin** of the computer they're on, so nothing is lost by a slip.
 - **Click** a file to see a preview and its details on the side; **double-click** (or Enter) opens it. Clicking anywhere outside an open file closes it, and the file you had open stays highlighted so you can see where you were. In selection mode, clicking empty space ends the selection.
 - **List or grid:** the switch at the top of every folder. This browser remembers your choice for every folder.
@@ -234,6 +241,15 @@ Right-click any folder › **Pin to the sidebar**, and it sits at the top of the
 - Jobs survive a restart of the hub. A job that was cut off starts again and skips the files it had already finished.
 - Uploads from a browser start right away (the browser has to stay open to send them), but they resume where they left off if Wi-Fi drops or the phone sleeps.
 
+### Keep the hub awake during work (optional, off by default)
+
+A PC that goes to sleep by itself stops a "Tonight (1 AM)" job, a wormhole or an automatic backup halfway; it carries on when someone wakes the PC. To stop that, turn on **Keep awake during work** under *This computer › Privacy and features*.
+
+- While a transfer is running, waiting its turn or scheduled for later, a wormhole run is waiting for a computer or drive, or an automatic backup is being written, Stargate asks the PC not to sleep by itself. As soon as there's nothing left, the PC sleeps as usual.
+- The screen can still turn off. Closing a laptop's lid, or choosing Sleep yourself, still puts it to sleep. Stargate never wakes a PC that is already asleep and never changes your power plan.
+- How: on Windows, `SetThreadExecutionState`, repeated every 30 seconds while there's work; on a Mac, `caffeinate`; on Linux, `systemd-inhibit`. The Mac and Linux helpers end by themselves if Stargate stops.
+- The setting is `keep_awake` in `config.json` (`false` until you turn it on). Turning it on or off is in the activity log.
+
 ## Duplicates: same file or same name
 
 Before anything is copied, moved or uploaded, the hub checks the destination:
@@ -248,7 +264,7 @@ Files show a small badge when an identical copy exists on another device: **On P
 
 - **Never half a file.** Every file is written under a hidden temporary name in the destination folder, flushed to disk, checked, and only then renamed into place in one step, and the rename itself is flushed to disk too. After a crash there's no partial file; after a power cut you have the old file or the new one, never a mix (leftovers are cleaned up automatically). Settings, device lists and the transfer queue are saved the same way.
 - **Replace never loses the old file.** If the old file can't go to the Recycle Bin, the replace stops and says so, instead of overwriting it.
-- **Fingerprint checked end to end.** Each copy's SHA-256 is compared with the original's before it's put in place. Copies on the same PC are read back from disk and checked too (`verify_copies`). A file that doesn't match is thrown away and reported, never delivered.
+- **Fingerprint checked end to end.** Each copy's SHA-256 is compared with the original's before it's put in place. Copies on the same PC are read back from disk and checked too (`verify_copies`). A file that doesn't match is thrown away and reported, never delivered. On the **Transfers** page, a finished copy or move shows a **green check** when every file it placed was checked this way. It's all or nothing: one file that couldn't be checked (with `verify_copies` off, or going to Google Drive, which gives Stargate nothing to check against), a problem, or a file held by the virus check, and there's no check.
 - **Uploads in checked pieces.** Browser uploads go in 8 MB pieces, each with its own fingerprint. A damaged piece is refused and sent again, and a dropped connection resumes from the last good piece. The whole file is checked once more at the end.
 - **The virus check is checked too.** The landing zone fingerprints a file when it arrives and again before delivering it, so nothing can be swapped in between.
 - **Encrypted on the network.** Everything travels over HTTPS with the hub's own certificate, which also detects any change in transit.
@@ -697,6 +713,7 @@ Stargate's packages are pinned to exact versions in `requirements.txt`, each wit
 | `python stargate.py --link FH1-…` | (On a laptop, without the browser page) link it to the hub. The hub gives you this command |
 | `python stargate.py --share FOLDER [--as NAME] [--writable]` | (On a laptop) share a folder with the hub, read only unless `--writable` |
 | `python stargate.py --unlink` | (On a laptop) stop sharing with the hub |
+| `python stargate.py --send FILE_OR_FOLDER ...` | Send files to the hub, through its virus check: from a linked computer into *From <computer>*, or on the hub into *From <hub>*. Stargate must be running |
 | `python stargate.py --away` | (On a linked laptop) run away mode from a terminal. The laptop's Stargate page does this for you |
 | `python stargate.py --remote-link` | (On the hub) make a one-time code to link a remote computer over the tailnet |
 | `python stargate.py --remote-approve ID` | (On the hub) let a newly linked remote computer in |

@@ -1942,6 +1942,13 @@ span.spin { border: 0 !important; width: 16px; height: 16px; border-radius: 50%;
 }
 
 /* one-time link to one file (guest page) */
+.g-drop { display: flex; flex-direction: column; gap: 14px; max-width: 560px; margin: 12px auto; }
+.g-drop-zone { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 32px 16px; border: 2px dashed var(--border); border-radius: 14px; background: var(--card); text-align: center; cursor: pointer; }
+.g-drop-zone.over { border-color: var(--primary); }
+.g-drop .g-rows:empty { display: none; }
+.g-drop .g-row { flex-wrap: wrap; }
+.g-drop-err { flex-basis: 100%; }
+.g-drop > .btn { align-self: center; min-width: 220px; justify-content: center; }
 .g-file { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 28px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); max-width: 420px; margin: 12px auto; }
 .g-file b { overflow-wrap: anywhere; }
 .g-file-thumb { max-width: 100%; max-height: 220px; border-radius: 8px; }
@@ -2744,3 +2751,7 @@ html, body { overflow-anchor: none; }
   .day-head.land { animation: none; }
   .date-land, .v-fly, .v-ghost { display: none; }
 }
+
+/* Transfers: every file of the job matched its original's fingerprint */
+.fp-ok { display: inline-flex; vertical-align: -3px; margin-left: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--success, #16a34a); color: var(--background, #fff); }
+.fp-ok svg { width: 12px; height: 12px; margin: 2px; fill: none; stroke: currentColor; stroke-width: 3; }

@@ -191,11 +191,14 @@ def hub_status(sg, h):
         "online": not sg.offline(), "port": cfg["_port"], "urls": sg.base_urls(),
         "local_url": f"https://localhost:{cfg['_port']}",
         "autostart": stargate_local.autostart_on(),
+        "sendto": stargate_local.sendto_on(), "sendto_ok": stargate_local.sendto_available(),
         "clipboard_sync": bool(cfg.get("clipboard_sync")), "clipboard_ok": stargate_local.clipboard_available(),
         "network_drive": bool(cfg.get("network_drive")), "drive_running": sg.DRIVE is not None,
         "drive_port": cfg.get("_drive_port"),
         "index_contents": bool(cfg.get("index_contents")),
         "keep_medium": cfg.get("keep_medium", True) is not False,
+        "keep_awake": bool(cfg.get("keep_awake")),
+        "keep_awake_now": sg.keep_awake().status() if hasattr(sg, "keep_awake") else None,
         "smart": sg.SMART.status() if getattr(sg, "SMART", None) else {"state": "off"},
         "client_certs": cfg.get("client_certs", True) is not False,
         "pc_view": cfg.get("pc_view", True) is not False,
@@ -333,6 +336,11 @@ def hub_route(h, path, method):
             if "pc_view" in data:
                 cfg["pc_view"] = bool(data["pc_view"])
                 sg.save_cfg()
+            if "keep_awake" in data:  # optional; off by default
+                cfg["keep_awake"] = bool(data["keep_awake"])
+                sg.save_cfg()
+                sg.keep_awake().set_enabled(cfg["keep_awake"])
+                sg.log_event(h.dev_id, "settings.keep_awake", "on" if cfg["keep_awake"] else "off")
             if "keep_medium" in data:  # off deletes the ones already made
                 cfg["keep_medium"] = bool(data["keep_medium"])
                 sg.save_cfg()
@@ -347,6 +355,11 @@ def hub_route(h, path, method):
                     sg.stop_smart()
             if "autostart" in data:
                 stargate_local.set_autostart(bool(data["autostart"]))
+            if "sendto" in data:
+                try:
+                    stargate_local.set_sendto(bool(data["sendto"]))
+                except ValueError as e:  # Send to is Windows-only
+                    return h.error_json(400, str(e))
             if "clipboard_sync" in data:
                 cfg["clipboard_sync"] = bool(data["clipboard_sync"])
                 sg.save_cfg()
@@ -659,6 +672,7 @@ class MemberService:
                 "sharing": bool(a), "version_warning": getattr(a, "version_warning", None) if a else None,
                 "shares": share_rows(sg, cfg, "member"), "away_mode": bool(cfg.get("away_mode")), "away": away,
                 "autostart": stargate_local.autostart_on(), "clipboard_sync": bool(cfg.get("clipboard_sync")),
+                "sendto": stargate_local.sendto_on(), "sendto_ok": stargate_local.sendto_available(),
                 "clipboard_ok": stargate_local.clipboard_available(), "places": stargate_local.pc_places(),
                 "handover": self.handover, "trust_auto": bool(sg.trust_ca_command(link.get("ca_file") or sg.CA_CERT))}
 
@@ -715,6 +729,11 @@ class MemberService:
         if path == "/api/m/settings":
             if "autostart" in data:
                 stargate_local.set_autostart(bool(data["autostart"]))
+            if "sendto" in data:
+                try:
+                    stargate_local.set_sendto(bool(data["sendto"]))
+                except ValueError as e:
+                    return 400, {"error": str(e)}
             if "clipboard_sync" in data:
                 cfg["clipboard_sync"] = bool(data["clipboard_sync"])
                 sg.save_cfg()
@@ -1043,6 +1062,12 @@ class MemberService:
         class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
             daemon_threads = True
             allow_reuse_address = os.name != "nt"
+
+            def server_bind(self):
+                # Skip HTTPServer's socket.getfqdn lookup, which can hang on
+                # a Mac with slow reverse DNS.
+                socketserver.TCPServer.server_bind(self)
+                self.server_name, self.server_port = self.server_address[:2]
 
         self.httpd = S(("127.0.0.1", self.port), H)
         threading.Thread(target=self.httpd.serve_forever, name="stargate-control", daemon=True).start()

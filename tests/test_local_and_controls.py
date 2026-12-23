@@ -465,7 +465,7 @@ class LauncherAndStaticTests(unittest.TestCase):
                 with open(os.path.join(vend, name), "rb") as g:
                     self.assertEqual(hashlib.sha256(g.read()).hexdigest(), want, name)
         url = re.compile(r"""["'`](?:https?:)?//(?!localhost|127\.0\.0\.1)[a-z0-9.-]+\.[a-z]{2,}""", re.I)
-        for n in ("app.js", "starmap.js", "wormmap.js", "local.js", "index.html", "local.html"):
+        for n in (*hubtest.page_scripts(), "starmap.js", "wormmap.js", "local.js", "index.html", "local.html"):
             with open(os.path.join(APP, "static", n), encoding="utf-8") as f:
                 src = f.read()
             self.assertIsNone(url.search(src), n)
