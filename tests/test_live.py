@@ -102,7 +102,9 @@ class WatcherTests(unittest.TestCase):
         t = self.live.targets[("Pictures", "")]
         with open(os.path.join(self.dir, "video.mp4"), "ab") as f:
             f.write(b"more")
-        t.dir_mtime = os.stat(self.dir).st_mtime_ns  # the folder's own time didn't move
+        old = time.time() - 3600  # the folder's own time didn't move (and isn't fresh)
+        os.utime(self.dir, (old, old))
+        t.dir_mtime = os.stat(self.dir).st_mtime_ns
         self.assertEqual(self.live.check(), [], "not due for a listing yet")
         self.later(stargate_live.FULL_MIN + 0.1)
         self.assertEqual(self.live.check(), [("Pictures", "")])
@@ -370,6 +372,10 @@ class LiveHubTests(unittest.TestCase):
     def test_signing_out_ends_the_stream(self):
         ck, _ = self.pair()
         s = self.stream(cookie=ck)
+        # earlier tests wrote into Pictures: let that settle before watching
+        # (a folder changed in the last 2 s is looked at again), so news
+        # after the logout can only be about the new file
+        time.sleep(2.5)
         self.watch(s, "Pictures", cookie=ck)
         st, _, _ = self.hub.post("/api/logout", {}, cookie=ck)
         self.assertEqual(st, 200)

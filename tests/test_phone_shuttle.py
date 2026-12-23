@@ -14,6 +14,9 @@ sys.path.insert(0, APP)
 
 
 def js(name):
+    if name == "app.js":  # the page script is split over app.js and the files after it
+        import hubtest
+        return hubtest.page_script()
     with open(os.path.join(APP, "static", name), encoding="utf-8") as f:
         return f.read()
 

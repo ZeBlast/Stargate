@@ -380,6 +380,12 @@ class Jobs:
     def get(self, jid):
         return self.jobs.get(jid)
 
+    def busy(self):
+        """True while a job is running, waiting its turn or scheduled for later
+        (a "Tonight" transfer): the hub PC may be kept awake for it."""
+        with self.lock:
+            return any(self.jobs[i]["status"] in ("running", "queued", "scheduled") for i in self.order)
+
     def action(self, jid, act):
         with self.lock:
             j = self.jobs.get(jid)

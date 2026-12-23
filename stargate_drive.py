@@ -133,6 +133,14 @@ def _trash(path, environ=None):
     return False
 
 
+def _guard(environ):
+    """A device paused for changing lots of files can still read, not change."""
+    check = getattr(HUB, "guard", None)
+    msg = check((environ or {}).get("wsgidav.auth.user_name") or "") if check else None
+    if msg:
+        raise DAVError(HTTP_FORBIDDEN, msg)
+
+
 class HubFile(FileResource):
     """What a program saves over the drive is written to a
     hidden temporary file next to it (names starting with "." can't be
@@ -146,6 +154,7 @@ class HubFile(FileResource):
     def begin_write(self, *, content_type=None):
         if self.provider.readonly:
             raise DAVError(HTTP_FORBIDDEN)
+        _guard(self.environ)
         if mac_junk(self.name) or not getattr(HUB, "landing", None):
             return super().begin_write(content_type=content_type)
         folder = os.path.dirname(self._file_path)
@@ -186,6 +195,7 @@ class HubFile(FileResource):
             pass
 
     def delete(self):
+        _guard(self.environ)
         if mac_junk(self.name):  # Finder's helper files: not worth keeping
             os.unlink(self._file_path)
         elif not _trash(self._file_path, self.environ):
@@ -203,12 +213,21 @@ class HubFolder(FolderResource):
             return self.path.strip("/")
         return super().get_display_name()
 
+    def create_empty_resource(self, name):
+        _guard(self.environ)
+        return super().create_empty_resource(name)
+
+    def create_collection(self, name):
+        _guard(self.environ)
+        return super().create_collection(name)
+
     def get_member_names(self):
         base = self.path.rstrip("/")
         return [n for n in super().get_member_names()
                 if not hidden(n) and _level(self.environ, f"{base}/{n}") != "none"]
 
     def delete(self):
+        _guard(self.environ)
         if not _trash(self._file_path, self.environ):
             if not HUB.cfg.get("allow_delete"):
                 raise DAVError(HTTP_FORBIDDEN)
@@ -391,7 +410,14 @@ def guard(app):
             if _level(environ, dest) != "write":
                 start_response("403 Forbidden", [("Content-Type", "text/plain"), ("Content-Length", "0")])
                 return [b""]
+        user = "device-" + (_device_of(environ) or "")
         if method in WRITE_METHODS:
+            # A device paused for changing lots of files reads, never changes:
+            # moves, copies and property changes included.
+            check = getattr(HUB, "guard", None)
+            if check and check(user):
+                start_response("403 Forbidden", [("Content-Type", "text/plain"), ("Content-Length", "0")])
+                return [b""]
             touched = [_share_of(environ.get("PATH_INFO", ""), raw=True)]
             if method in ("MOVE", "COPY"):
                 import urllib.parse
@@ -403,6 +429,11 @@ def guard(app):
                 return [b""]
 
         def sr(status, headers, exc_info=None):
+            # A rename or move counts towards the guard like a save or a
+            # delete (renaming every file is what ransomware does).
+            note = getattr(HUB, "guard_note", None)
+            if method == "MOVE" and note and str(status)[:1] == "2":
+                note(user, "renamed")
             headers = [(k, v) for k, v in headers if k.lower() not in ("server", "x-powered-by")]
             headers += [("Content-Security-Policy", "sandbox; default-src 'none'"),
                         ("X-Content-Type-Options", "nosniff"),

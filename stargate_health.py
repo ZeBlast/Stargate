@@ -101,6 +101,12 @@ def check_security(f, out):
         _check(out, "security", "warn", f"{_plural(n, 'wrong PIN')} in the last day",
                f"From {_plural(ips, 'address', 'addresses')} on your network. If that wasn't you, change the PIN under "
                "This computer.", go="#/activity", cid="security.pin")
+    for g in f.get("guard") or []:
+        _check(out, "security", "bad", f"{g.get('name') or 'A device'}'s network drive is paused",
+               f"It saved over or deleted {_plural(g.get('count') or 0, 'file')} in a few minutes, so Stargate stopped it "
+               "changing anything more. Check that computer (an unexpected program, files you can't open), then allow "
+               "it again under Devices. Deleted files are in the Trash; files it saved over are in their versions (Info).",
+               go="#/devices", cid=f"security.guard.{g.get('at')}")
     v = f.get("vault")
     if v and v.get("exists") and v.get("locked"):
         _check(out, "security", "warn", "The encryption key is locked",

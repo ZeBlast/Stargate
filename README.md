@@ -64,7 +64,7 @@ You need **Python 3.11 or newer** on Windows, macOS or Linux.
 4. **Choose your folders** under **Menu › This computer › Shared folders**. A new hub shares only its own upload folder until you add more.
 5. On your other computers, choose **Join my hub** to link them.
 
-The [user guide](docs/guide.md) covers everything else: settings, linked computers, pipelines, Google Drive, the Android app and more.
+The [user guide](docs/guide.md) covers everything else: settings, linked computers, pipelines, Google Drive, the Android app and more. If something isn't working, [Troubleshooting](docs/troubleshooting.md) is organised by what you see.
 
 ## The Android app
 
@@ -107,6 +107,7 @@ runs the automated tests (on Windows, `run-tests-windows.bat` saves the results 
 - The Starmap is drawn with **three.js** (MIT, `static/vendor/three/`). PDFs are shown with **pdf.js** by Mozilla (Apache 2.0, `static/vendor/pdfjs/`).
 - **pypdf** (BSD) reads PDF text for search, **openpyxl** (MIT) reads Excel files, and **pillow-heif** (BSD) reads HEIC photos.
 - Smart search uses the **SigLIP** model (Apache 2.0) through **ONNX Runtime** (MIT), downloaded only if you turn it on.
+- Place names come from **GeoNames** (geonames.org, CC BY 4.0, towns of 1,000 people or more) and country names from ISO 3166 via **pycountry**, in `data/places.tsv.gz`.
 - Optional: **rclone** (MIT) connects Google Drive.
 
 ## License
