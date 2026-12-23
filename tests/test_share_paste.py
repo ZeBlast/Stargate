@@ -42,6 +42,11 @@ class ShareTarget(unittest.TestCase):
         take = take[:take.index("});") + 3]
         self.assertIn("shared = null", take, "taken once")
         self.assertIn("SHARE_KEEP_MS", take, "and not kept for long")
+        self.assertIn("shared.done()", take, "taking it lets the worker stop again")
+        share = sw[sw.index('pathname === "/share-in"'):]
+        share = share[:share.index("return;")]
+        self.assertIn("e.waitUntil(", share, "the browser can't stop the worker (and lose the files) before they're taken")
+        self.assertIn("const SHARE_KEEP_MS = 4 * 60000;", sw, "under the five minutes a browser gives one event")
 
     def test_page_takes_the_share_and_uploads_where_chosen(self):
         js = read("app.js")

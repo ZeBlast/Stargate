@@ -90,3 +90,6 @@ def cmd_send(sg, paths):
             print(f"  NOT sent  {'/'.join(rel + [name])}: {e}")
     print("Done. The hub virus-checks each file before it goes into the folder." if not failed
           else f"{failed} of {len(plan)} weren't sent.")
+    # Not zero when anything wasn't sent, so the Send to window stays open
+    # (its script pauses on errorlevel 1) and the person can read why.
+    return 1 if failed else 0

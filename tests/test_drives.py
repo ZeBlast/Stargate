@@ -195,7 +195,9 @@ class LaptopDriveTests(unittest.TestCase):
         self.assertEqual(st, 200, obj)
         self.assertEqual([e["name"] for e in obj["entries"]], ["notes.txt"])
         self.assertTrue(obj["readonly"])
-        self.assertEqual(wait_for(lambda: h.request("GET", "/api/drives")[1]["drives"][0]["share"]), share)
+        # this drive, by its id: the test hub also lists the PC's own extra disks (a CI runner's D:)
+        self.assertEqual(wait_for(lambda: next(x for x in h.request("GET", "/api/drives")[1]["drives"]
+                                               if x["id"] == "vol-beef0003")["share"]), share)
         with open(os.path.join(lap.home, "config.json")) as f:
             self.assertIn("vol-beef0003", json.load(f)["drive_approvals"])
         # Safely remove, from the hub, a drive plugged into the laptop

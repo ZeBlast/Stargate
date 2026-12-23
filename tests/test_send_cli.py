@@ -59,6 +59,14 @@ class SendFromHub(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(dest, "Trip", "a.txt")))
         self.assertFalse(os.path.exists(os.path.join(dest, "Trip", ".hidden")), "hidden files are left out")
 
+    def test_a_file_not_sent_ends_with_an_error_code(self):
+        # The Send to window stays open on errorlevel 1, so the person sees why.
+        d = make_files()
+        open(os.path.join(d, "empty.txt"), "w").close()
+        r = self.run_send(os.path.join(d, "empty.txt"), os.path.join(d, "note.txt"))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("1 of 2 weren't sent", r.stdout)
+
     def test_a_virus_is_held(self):
         d = make_files()
         r = self.run_send(os.path.join(d, "bad.txt"))
@@ -105,7 +113,13 @@ class SendToMenu(unittest.TestCase):
         txt = stargate_local.sendto_script(r"C:\Python\python.exe", r"C:\Stargate")
         self.assertIn(r'"C:\Python\python.exe" "C:\Stargate', txt)
         self.assertIn("stargate.py\" --send %*", txt)
-        self.assertTrue(txt.startswith("@echo off\r\n"))
+        self.assertTrue(txt.startswith("@echo off\r\nchcp 65001 >nul\r\n"), "UTF-8 paths, like C:\\Users\\Zoë")
+
+    def test_a_percent_sign_in_a_folder_name_is_kept(self):
+        txt = stargate_local.sendto_script(r"C:\Py%TEMP%\python.exe", r"C:\Users\Zoë\100% Stargate")
+        self.assertIn(r'"C:\Py%%TEMP%%\python.exe"', txt)
+        self.assertIn(r'cd /d "C:\Users\Zoë\100%% Stargate"', txt)
+        self.assertIn("--send %*", txt, "the chosen files still pass through")
 
     def test_only_on_windows(self):
         if os.name == "nt":

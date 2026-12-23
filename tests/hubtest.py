@@ -16,6 +16,16 @@ import time
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, APP)
 
+# In a virtual environment on Windows, python.exe is a launcher that starts
+# the real Python as a child process: stopping it would leave the real hub
+# running, holding its files and ports. Tests start the real one directly,
+# with the environment's packages on its path.
+if os.name == "nt" and sys.prefix != sys.base_prefix and getattr(sys, "_base_executable", None):
+    import site
+    os.environ["PYTHONPATH"] = os.pathsep.join(
+        [*site.getsitepackages(), *([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])])
+    sys.executable = sys._base_executable
+
 PIN = "482913"
 
 

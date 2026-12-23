@@ -723,17 +723,20 @@ class SearchIndex:
             self.db.commit()
 
     # ---------------------------------------------------------------- memories and places
-    def on_this_day(self, month, day, before_year, limit=24):
+    def on_this_day(self, month, day, before_year, limit=500):
         """Photos and videos taken on this day of the year in earlier years:
-        {year: [rows]} (at most `limit` a year), newest year first. Local time."""
+        {year: [rows]} (at most `limit` a year, so a busy year never pushes
+        out the older ones), newest year first. Local time."""
         md = f"{int(month):02d}-{int(day):02d}"
         with self.lock:
             rows = self.db.execute(
-                "SELECT id, dev, share, path, name, kind, size, mtime, taken FROM files "
-                "WHERE dir=0 AND kind IN ('photo', 'video') AND taken IS NOT NULL "
-                "AND strftime('%m-%d', taken, 'unixepoch', 'localtime') = ? "
-                "AND CAST(strftime('%Y', taken, 'unixepoch', 'localtime') AS INTEGER) < ? "
-                "ORDER BY taken DESC LIMIT 2000", (md, int(before_year))).fetchall()
+                "SELECT id, dev, share, path, name, kind, size, mtime, taken FROM ("
+                " SELECT *, ROW_NUMBER() OVER (PARTITION BY strftime('%Y', taken, 'unixepoch', 'localtime')"
+                " ORDER BY taken DESC) AS n FROM files "
+                " WHERE dir=0 AND kind IN ('photo', 'video') AND taken IS NOT NULL "
+                " AND strftime('%m-%d', taken, 'unixepoch', 'localtime') = ? "
+                " AND CAST(strftime('%Y', taken, 'unixepoch', 'localtime') AS INTEGER) < ?) "
+                "WHERE n <= ? ORDER BY taken DESC", (md, int(before_year), int(limit))).fetchall()
         out = {}
         for i, dev, share, path, name, kind, size, mtime, taken in rows:
             y = int(time.strftime("%Y", time.localtime(taken)))
@@ -748,6 +751,27 @@ class SearchIndex:
             rows = self.db.execute(
                 "SELECT place, COUNT(*) FROM files WHERE place IS NOT NULL AND dir=0 GROUP BY place ORDER BY COUNT(*) DESC, place").fetchall()
         return rows
+
+    def place_summary(self, visible, most=300):
+        """[(place, count, newest row)] for the places that have photos
+        `visible(row)` lets through, most photos first: one query for all of
+        them, so the Places page doesn't hold the index once per place."""
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT place, id, dev, share, path, name, kind, size, mtime, taken FROM files "
+                "WHERE place IS NOT NULL AND dir=0 ORDER BY place, COALESCE(taken, mtime) DESC").fetchall()
+        out = {}
+        for place, i, dev, share, path, name, kind, size, mtime, taken in rows:
+            e = {"id": i, "dev": dev, "share": share, "path": path, "parent": path.rsplit("/", 1)[0] if "/" in path else "",
+                 "name": name, "dir": False, "kind": kind, "size": size or 0, "mtime": mtime, "taken": taken}
+            if not visible(e):
+                continue
+            if place in out:
+                out[place][1] += 1
+            else:
+                out[place] = [place, 1, e]
+        got = sorted(out.values(), key=lambda p: (-p[1], p[0]))[:most]
+        return [tuple(p) for p in got]
 
     def place_photos(self, place, limit=5000):
         with self.lock:

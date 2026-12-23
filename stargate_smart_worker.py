@@ -274,33 +274,34 @@ class Matrix:
             return []
         order = np.argsort(when, kind="stable")
         pos, want, when = pos[order], want[order], when[order]
-        parent = list(range(len(pos)))
+        # Each set has an anchor (its earliest photo), and a photo joins a set
+        # only if it matches that anchor too, so a slow pan whose neighbours
+        # match but whose ends don't is never chained into one set.
+        group = {}     # photo -> its set's anchor
+        members = {}   # anchor -> [photos]
+        score = {}     # anchor -> the weakest match with the anchor
 
-        def find(a):
-            while parent[a] != a:
-                parent[a] = parent[parent[a]]
-                a = parent[a]
-            return a
-        best = {}
+        def vec(i):
+            return self.vecs[pos[i]].astype(np.float32)
         n = len(pos)
         for i in range(n - 1):
             end = min(n, i + 1 + neighbours, int(np.searchsorted(when, when[i] + window, side="right")))
             if end <= i + 1:
                 continue
-            cos = self.vecs[pos[i + 1:end]].astype(np.float32) @ self.vecs[pos[i]].astype(np.float32)
+            cos = self.vecs[pos[i + 1:end]].astype(np.float32) @ vec(i)
             for k in np.nonzero(cos >= minimum)[0]:
                 j = i + 1 + int(k)
-                a, b = find(i), find(j)
-                if a != b:
-                    parent[b] = a
-                c = float(cos[k])
-                best[i] = max(best.get(i, 0.0), c)
-                best[j] = max(best.get(j, 0.0), c)
-        groups = {}
-        for i in range(n):
-            if i in best:
-                groups.setdefault(find(i), []).append(i)
-        out = [[[int(want[i]) for i in g], round(min(best[i] for i in g), 4)] for g in groups.values() if len(g) > 1]
+                if j in group:
+                    continue
+                a = group.setdefault(i, i)
+                members.setdefault(a, [a])
+                c = float(cos[k]) if a == i else float(vec(j) @ vec(a))
+                if c < minimum:
+                    continue
+                group[j] = a
+                members[a].append(j)
+                score[a] = min(score.get(a, 1.0), c)
+        out = [[[int(want[i]) for i in g], round(score[a], 4)] for a, g in members.items() if len(g) > 1]
         out.sort(key=lambda g: (-len(g[0]), -g[1]))
         return out
 

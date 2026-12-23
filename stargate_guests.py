@@ -13,7 +13,6 @@ import hmac
 import os
 import re
 import secrets
-import shutil
 import time
 import urllib.parse
 
@@ -73,7 +72,7 @@ def guest_update(gid, rec=None, drop=False, **fields):
         g = {k: v for k, v in old.items() if guest_keep(v, now)}
         for k in set(old) - set(g):
             if "drop" in old[k]:
-                shutil.rmtree(drop_hold_dir(k), ignore_errors=True)
+                drop_clear_hold(k)
         if rec is not None:
             g[gid] = rec
         elif drop:
@@ -176,8 +175,37 @@ def drop_hold_dir(gid):
     return os.path.join(os.path.abspath(os.path.expanduser(sg.CFG["landing_dir"])), "_drops", gid)
 
 
+# A visitor's file still waits for the owner while it is held, or while an
+# accept was cut short (the hub stopped part way: "accepting") or failed
+# ("error"); Accept or Decline tries those again.
+DROP_WAITING = ("held", "accepting", "error")
+
+
 def drop_held(v):
-    return [f for f in ((v.get("drop") or {}).get("files") or []) if f.get("state") == "held"]
+    return [f for f in ((v.get("drop") or {}).get("files") or []) if f.get("state") in DROP_WAITING]
+
+
+def drop_clear_hold(gid):
+    """Remove an ended drop link's hold folder, but only when no file is
+    left in it: a file there is one a visitor sent that was never accepted
+    or declined, and it is never deleted unasked."""
+    try:
+        hold = drop_hold_dir(gid)
+    except (sg.PathError, KeyError, TypeError):
+        return
+    try:
+        left = os.listdir(hold)
+    except FileNotFoundError:
+        return
+    except OSError:
+        return
+    if left:
+        print(f"  ! Drop link {gid} ended with {len(left)} file(s) still in {hold}; they were kept.")
+        return
+    try:
+        os.rmdir(hold)
+    except OSError:
+        pass
 
 
 def drop_public(v):
@@ -208,17 +236,31 @@ def drop_release(gid, accept, by):
     for f in held:
         src = os.path.join(hold, f["id"])
         state = "declined"
+        if not os.path.exists(src):
+            # Already moved on by an accept that was cut short, or removed by
+            # hand: nothing is left here to accept or decline.
+            f["state"] = "gone"
+            print(f"  ! Drop link {gid}: {f.get('name', f['id'])} is no longer in the hold folder")
+            continue
         try:
             if accept:
                 item_id, slot = sg.LANDING.new_slot(f["name"])
                 os.replace(src, slot)
-                sg.LANDING.submit(item_id, f["name"], {"share": sg.CFG["upload_share"], "path": folder},
-                               from_dev="guest:" + gid, sha256=f["sha"], kind="drop")
+                try:
+                    sg.LANDING.submit(item_id, f["name"], {"share": sg.CFG["upload_share"], "path": folder},
+                                   from_dev="guest:" + gid, sha256=f["sha"], kind="drop")
+                except BaseException:
+                    # Put the file back so a later Accept can try again.
+                    try:
+                        os.replace(slot, src)
+                    except OSError:
+                        pass
+                    raise
                 state = "accepted"
             else:
                 os.remove(src)
             done += 1
-        except OSError as e:
+        except Exception as e:  # noqa: BLE001  (the file stays waiting; Accept tries again)
             state = "error"
             print(f"  ! Drop link {gid}: {e}")
         f["state"] = state
@@ -410,7 +452,13 @@ class GuestRoutes:
             sg.STATE.save()
         sg.log_event("guest:" + gid, "guest.dropped", v.get("label", ""), bytes=n)
         if auto and sg.LANDING is not None:
-            drop_release(gid, True, "guest:" + gid)
+            # The visitor's file is stored and counted already; if passing it
+            # on fails, it stays held for the owner to Accept, and the
+            # visitor still hears that it arrived.
+            try:
+                drop_release(gid, True, "guest:" + gid)
+            except Exception as e:  # noqa: BLE001
+                print(f"  ! Drop link {gid}: couldn't pass the file on yet ({e}); it waits for Accept")
         return self.send_json({"ok": True, "name": name, "size": n, "left": left_b, "files": count})
 
     def guest(self):
