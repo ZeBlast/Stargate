@@ -377,7 +377,10 @@ def hub_route(h, path, method):
             if "autostart" in data:
                 stargate_local.set_autostart(bool(data["autostart"]))
             if "sendto" in data:
-                stargate_local.set_sendto(bool(data["sendto"]))
+                try:
+                    stargate_local.set_sendto(bool(data["sendto"]))
+                except ValueError as e:  # Send to is Windows-only
+                    return h.error_json(400, str(e))
             if "clipboard_sync" in data:
                 cfg["clipboard_sync"] = bool(data["clipboard_sync"])
                 sg.save_cfg()

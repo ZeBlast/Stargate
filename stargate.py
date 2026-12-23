@@ -5969,7 +5969,7 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
 
     @staticmethod
     def public_job(j):
-        out = {k: v for k, v in j.items() if k not in ("items", "done", "policies", "cancel", "pause", "pkeys")}
+        out = {k: v for k, v in j.items() if k not in ("items", "done", "policies", "cancel", "pause", "pkeys", "fp_ids")}
         out["verified"] = job_verified(j)
         return out
 
@@ -9591,11 +9591,16 @@ def run_job(job, ctl):
         INDEX.mark_dirty(dev)
 
 
-def fingerprinted(job):
-    """One more file of this job whose copy was checked against the
-    original's SHA-256 (or that never left its drive). The Transfers page
-    shows the job's green check only when every file it placed counts."""
-    job["fp"] = job.get("fp", 0) + 1
+def fingerprinted(job, f):
+    """File `f` of this job had its copy checked against the original's
+    SHA-256 (or never left its drive). Kept by file, so a file copied again
+    on a retry or resume counts once. The Transfers page shows the job's
+    green check only when every file it placed counts."""
+    ids = job.setdefault("fp_ids", [])
+    key = f["src"] + "|" + f["rel"]
+    if key not in ids:
+        ids.append(key)
+    job["fp"] = len(ids)
 
 
 def job_verified(j):
@@ -9626,7 +9631,7 @@ def job_file(job, ctl, f, existing):
             ctl.add_bytes(size)
             if move:
                 remove_source(f, job)
-            fingerprinted(job)  # the same fingerprint is already there
+            fingerprinted(job, f)  # the same fingerprint is already there
             return "identical"
     dest = {"share": f["dshare"], "path": f["dpath"], "policy": f["policy"], "new_name": f["new_name"]}
     fs_check(f["dshare"], size)  # e.g. a FAT32 drive can't hold a 5 GB video
@@ -9654,7 +9659,7 @@ def job_file(job, ctl, f, existing):
             storage.SIZES.wrote(folder, size)
             storage.SIZES.wrote(os.path.dirname(src), -size)
             freed(job, f, size)
-            fingerprinted(job)  # renamed in place: not a byte was copied
+            fingerprinted(job, f)  # renamed in place: not a byte was copied
             return outcome
         try:
             with open(src, "rb") as fh:
@@ -9672,7 +9677,7 @@ def job_file(job, ctl, f, existing):
         if move:
             remove_source(f, job)
         if checked:
-            fingerprinted(job)
+            fingerprinted(job, f)
         return outcome
     # Between computers: through the landing zone (virus check), with the
     # fingerprint checked on arrival and again at the destination.
@@ -9710,7 +9715,7 @@ def job_file(job, ctl, f, existing):
     if not (dst_link and LINKS.is_cloud(dst_link[0])):
         # Checked against `sha` on the way out of the landing zone, and by the
         # linked computer as it saved it. (Google Drive gives nothing to check.)
-        fingerprinted(job)
+        fingerprinted(job, f)
     if move:
         remove_source(f, job)
     return r.get("outcome") or "placed"
