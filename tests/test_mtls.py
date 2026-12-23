@@ -110,8 +110,9 @@ class MutualTLS(unittest.TestCase):
 
     # tests -------------------------------------------------------------
     def test_1_no_certificate_no_connection(self):
-        self.close_windows()
-        self.assertTrue(self.refused())
+        # just after start the hub may still be saving the window it opened:
+        # close it again until it stays closed
+        self.assertTrue(wait_for(lambda: self.close_windows() or self.refused(), timeout=15))
         # The hub's own computer still gets in without one.
         st, obj, _ = self.h.request("GET", "/api/me", cookie="")
         self.assertEqual(st, 200)

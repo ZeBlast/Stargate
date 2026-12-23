@@ -652,6 +652,7 @@ class State:
         """A certificate was used: note when, and once the newest one is in
         use, drop the older ones (a lost or replaced certificate stops working)."""
         with self.lock:
+            self.reload()  # a --revoke from another window must not be written away
             box = self.data["devices"] if kind == "device" else (self.data.get("links") or {})
             item = box.get(oid)
             if not item:

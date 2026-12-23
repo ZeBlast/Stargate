@@ -104,8 +104,10 @@ class SendFromLaptop(unittest.TestCase):
         self.assertIn("sent", out)
         dest = os.path.join(self.hub.shares["Phone uploads"], "From Work laptop")
         self.assertTrue(wait_for(lambda: os.path.exists(os.path.join(dest, "Trip", "Day 1", "b.txt"))), out)
-        items = self.hub.request("GET", "/api/landing")[1]
-        self.assertEqual(items["items"], [], "nothing held")
+        # the file is in place a moment before its landing record goes
+        left = lambda: self.hub.request("GET", "/api/landing")[1]["items"]  # noqa: E731
+        wait_for(lambda: not left())
+        self.assertEqual(left(), [], "nothing held")
 
 
 class SendToMenu(unittest.TestCase):
