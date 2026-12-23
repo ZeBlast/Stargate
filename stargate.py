@@ -427,12 +427,20 @@ class State:
         self.data = {}
         self.reload(force=True)
 
+    @staticmethod
+    def _stamp():
+        """What tells a change: the time alone misses a second write within
+        the file system's clock tick (a CLI command just after the hub saved),
+        so its size and file number count too (a save swaps in a new file)."""
+        try:
+            st = os.stat(STATE_PATH)
+        except FileNotFoundError:
+            return None
+        return (st.st_mtime_ns, st.st_size, st.st_ino)
+
     def reload(self, force=False):
         with self.lock:
-            try:
-                m = os.stat(STATE_PATH).st_mtime_ns
-            except FileNotFoundError:
-                m = None
+            m = self._stamp()
             if not force and m == self.mtime:
                 return
             if m is None:
@@ -460,7 +468,7 @@ class State:
         with self.lock:
             ensure_secrets_dir()
             write_json(STATE_PATH, self.data, private=True)
-            self.mtime = os.stat(STATE_PATH).st_mtime_ns
+            self.mtime = self._stamp()
 
     # PIN ---------------------------------------------------------------
     def set_pin(self, pin):
