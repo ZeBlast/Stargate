@@ -31,6 +31,17 @@ class Verified(unittest.TestCase):
                          "nothing was placed")
         self.assertFalse(stargate.job_verified({k: v for k, v in ok.items() if k != "fp"}), "older jobs show no check")
 
+    def test_a_file_copied_again_counts_once(self):
+        job = {}
+        a, b = {"src": "Pictures", "rel": "a.jpg"}, {"src": "Pictures", "rel": "b.jpg"}
+        stargate.fingerprinted(job, a)
+        stargate.fingerprinted(job, a)  # copied again on a retry or after a resume
+        self.assertEqual(job["fp"], 1)
+        done = {"status": "done", "errors": [], "files_done": 2, "results": {"placed": 2}, **job}
+        self.assertFalse(stargate.job_verified(done), "b.jpg was never checked")
+        stargate.fingerprinted(job, b)
+        self.assertTrue(stargate.job_verified({**done, **job}))
+
 
 class OnTheHub(unittest.TestCase):
     def job(self, hub, name):

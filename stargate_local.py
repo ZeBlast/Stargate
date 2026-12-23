@@ -422,11 +422,22 @@ def _python_console():
     return exe
 
 
+def _cmd_path(p):
+    # Inside a batch file cmd.exe expands %NAME% even within quotes, so a
+    # literal % in a folder name is written %%. (& and the like are safe
+    # inside the quotes these paths always sit in.)
+    return p.replace("%", "%%")
+
+
 def sendto_script(python, app_dir):
+    # The file is UTF-8 and cmd.exe reads a batch file in the console's code
+    # page, so switch the console to UTF-8 first (chcp 65001) for a user or
+    # install folder with letters outside ASCII, like C:\Users\Zoë.
     return ("@echo off\r\n"
+            "chcp 65001 >nul\r\n"
             "rem Made by Stargate (This computer > Send to Stargate). Delete this file to remove the menu entry.\r\n"
-            f'cd /d "{app_dir}"\r\n'
-            f'"{python}" "{os.path.join(app_dir, "stargate.py")}" --send %*\r\n'
+            f'cd /d "{_cmd_path(app_dir)}"\r\n'
+            f'"{_cmd_path(python)}" "{_cmd_path(os.path.join(app_dir, "stargate.py"))}" --send %*\r\n'
             "if errorlevel 1 (pause) else (timeout /t 4 >nul)\r\n")
 
 

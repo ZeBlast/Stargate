@@ -5489,7 +5489,7 @@ async function renderShareIn() {
   const got = await sharedFromWorker();
   const files = (got && got.files) || [], text = got && [got.title, got.text, got.url].filter(Boolean).join("\n");
   if (!files.length && !text) {
-    $("#main").innerHTML = emptyState(ICONS.upload, "Nothing arrived", "Share from the other app again. If it keeps happening, open Stargate first, then share.", `<a class="btn" href="#/">Home</a>`);
+    $("#main").innerHTML = emptyState(ICONS.upload, "The share didn't come through", "It may have expired before this page opened, or the browser restarted Stargate's offline helper. Share from the other app again. If it keeps happening, open Stargate first, then share.", `<a class="btn" href="#/">Home</a>`);
     return;
   }
   const up = state.info && state.info.upload_share;

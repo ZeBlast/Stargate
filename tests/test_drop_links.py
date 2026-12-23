@@ -1,11 +1,17 @@
 """Drop links: a visitor sends files TO the hub, without pairing. One browser only, up to a size,
 held unopened until the owner accepts, then virus-checked into <upload folder>/Drops/<name date>."""
 import os
+import tempfile
+import threading
 import time
+import types
 import unittest
 import urllib.parse
+from unittest import mock
 
 from hubtest import Hub
+
+import stargate_guests
 
 
 def wait_for(fn, timeout=20):
@@ -152,6 +158,93 @@ class DropLinkTests(unittest.TestCase):
     def test_unknown_link_cant_be_accepted(self):
         st, obj, _ = self.hub.post("/api/guests/drop", {"id": "0000000000", "op": "accept"})
         self.assertIn(st, (400, 404), obj)
+
+
+class FakeState:
+    def __init__(self, data):
+        self.lock = threading.RLock()
+        self.data = data
+
+    def reload(self, force=False):
+        pass
+
+    def save(self):
+        pass
+
+
+class DropSafety(unittest.TestCase):
+    """What a visitor sent is never lost: not when an accept is cut short or
+    fails, and not when the link ends with files still waiting."""
+
+    GID = "abcdef0123"
+
+    def setUp(self):
+        self.landing = tempfile.mkdtemp()
+        self.hold = os.path.join(self.landing, "_drops", self.GID)
+        os.makedirs(self.hold)
+        self.state = FakeState({"guests": {}})
+        self.submitted = []
+        landing = types.SimpleNamespace(new_slot=self.new_slot, submit=self.submit)
+        self.fake = types.SimpleNamespace(STATE=self.state, CFG={"landing_dir": self.landing, "upload_share": "Up"},
+                                          LANDING=landing, PathError=ValueError, log_event=lambda *a, **k: None)
+        p = mock.patch.object(stargate_guests, "sg", self.fake)
+        p.start()
+        self.addCleanup(p.stop)
+        self.fail_submit = False
+
+    def new_slot(self, name):
+        return "item1", os.path.join(self.landing, "slot-" + name)
+
+    def submit(self, item_id, name, dest, **kw):
+        if self.fail_submit:
+            raise KeyError("upload_share")
+        self.submitted.append(name)
+
+    def link(self, *states, exp=None):
+        files = []
+        for i, st in enumerate(states):
+            fid = f"f{i}"
+            with open(os.path.join(self.hold, fid), "w") as f:
+                f.write("x")
+            files.append({"id": fid, "name": f"n{i}.txt", "size": 1, "sha": "0" * 64, "state": st})
+        self.state.data["guests"][self.GID] = {"exp": exp if exp is not None else time.time() + 3600,
+                                               "label": "L", "drop": {"folder": "Drops/L", "files": files}}
+        return files
+
+    def test_an_accept_cut_short_still_waits(self):
+        self.link("held", "accepting", "error")
+        v = self.state.data["guests"][self.GID]
+        self.assertEqual(len(stargate_guests.drop_held(v)), 3)
+        v["exp"] = time.time() - 10  # the link ended
+        self.assertTrue(stargate_guests.guest_keep(v, time.time()), "kept while files wait")
+        self.assertEqual(stargate_guests.drop_release(self.GID, True, "me"), 3)
+        self.assertEqual(sorted(self.submitted), ["n0.txt", "n1.txt", "n2.txt"])
+
+    def test_a_failed_accept_puts_the_file_back(self):
+        self.link("held")
+        self.fail_submit = True
+        self.assertEqual(stargate_guests.drop_release(self.GID, True, "me"), 0)
+        self.assertEqual(os.listdir(self.hold), ["f0"], "the file is back in the hold folder")
+        v = self.state.data["guests"][self.GID]
+        self.assertEqual(v["drop"]["files"][0]["state"], "error")
+        self.assertEqual(len(stargate_guests.drop_held(v)), 1, "and still waits for Accept")
+        self.fail_submit = False
+        self.assertEqual(stargate_guests.drop_release(self.GID, True, "me"), 1)
+
+    def test_an_ended_link_never_deletes_files_left_in_its_hold_folder(self):
+        self.link("accepted", exp=time.time() - 10)
+        with open(os.path.join(self.hold, "stray"), "w") as f:
+            f.write("a visitor's file")
+        stargate_guests.guest_update("0000000000")  # clears ended links on the way
+        self.assertNotIn(self.GID, self.state.data["guests"])
+        self.assertTrue(os.path.exists(os.path.join(self.hold, "stray")))
+        os.remove(os.path.join(self.hold, "stray"))
+        os.remove(os.path.join(self.hold, "f0"))
+        self.link("declined", exp=time.time() - 10)
+        os.remove(os.path.join(self.hold, "f0"))
+        stargate_guests.guest_update("0000000000")
+        self.assertFalse(os.path.exists(self.hold), "an empty hold folder is removed")
+
 
 if __name__ == "__main__":
     unittest.main()

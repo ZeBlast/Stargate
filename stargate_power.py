@@ -100,6 +100,10 @@ def platform_backend():
     return None
 
 
+RETRY_FIRST = 60      # seconds to wait after the OS refused, doubling...
+RETRY_MAX = 30 * 60   # ...up to this
+
+
 class KeepAwake:
     """Reasons the hub has work, and whether the PC is being kept awake for them.
 
@@ -113,6 +117,9 @@ class KeepAwake:
         self.active = False
         self.since = None
         self._poked = 0
+        self._retry_at = None   # after a failure, don't ask the OS again until then
+        self._wait = 0
+        self._last_error = None
         self.clock = clock
         self.lock = threading.Lock()
 
@@ -123,6 +130,7 @@ class KeepAwake:
     def set_enabled(self, on):
         with self.lock:
             self.enabled = bool(on)
+            self._retry_at, self._wait = None, 0  # turning it on again tries straight away
             self._apply()
 
     def want(self, reason, on=True):
@@ -152,10 +160,13 @@ class KeepAwake:
     def _apply(self):
         need = self.enabled and bool(self.reasons) and self.backend is not None
         now = self.clock()
+        if need and not self.active and self._retry_at is not None and now < self._retry_at:
+            return  # it failed a moment ago; wait before asking the OS again
         try:
             if need and not self.active:
                 self.backend.start()
                 self.active, self.since, self._poked = True, time.time(), now
+                self._retry_at, self._wait, self._last_error = None, 0, None
             elif need and now - self._poked >= REPEAT:
                 self.backend.poke()
                 self._poked = now
@@ -163,7 +174,13 @@ class KeepAwake:
                 self.backend.stop()
                 self.active, self.since = False, None
         except Exception as e:  # noqa: BLE001 - never stops the work it's meant to protect
-            print(f"  ! Keep awake: {e}")
+            # Say it once (not every few seconds while the work runs), and
+            # try again later, waiting longer each time, up to half an hour.
+            if str(e) != self._last_error:
+                print(f"  ! Keep awake: {e}")
+                self._last_error = str(e)
+            self._wait = min(max(self._wait * 2, RETRY_FIRST), RETRY_MAX)
+            self._retry_at = now + self._wait
             self.active, self.since = False, None
 
     def status(self):
