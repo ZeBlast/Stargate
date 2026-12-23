@@ -1952,8 +1952,8 @@ def wants_medium(full, size=None):
 def in_viewcache(full):
     """A file fetched for viewing (a Drive photo): its medium copy is kept by
     the Drive path (remote_medium_name), not under this temporary name."""
-    root = os.path.normcase(os.path.abspath(viewcache().root))
-    return os.path.normcase(os.path.abspath(full)).startswith(root + os.sep)
+    root = os.path.normcase(os.path.realpath(viewcache().root))
+    return os.path.normcase(os.path.realpath(full)).startswith(root + os.sep)
 
 
 def medium_home(full):
@@ -1962,9 +1962,11 @@ def medium_home(full):
     goes when the viewer closes, and so does a Drive download."""
     if not keep_medium() or in_viewcache(full):
         return False
-    p = os.path.normcase(os.path.abspath(full))
+    # real paths on both sides: resolve() hands over real paths, and a share
+    # may be named through a link (macOS /var, a Windows 8.3 short name)
+    p = os.path.normcase(os.path.realpath(full))
     for root in ((CFG or {}).get("_shares") or {}).values():
-        r = os.path.normcase(os.path.abspath(root)).rstrip(os.sep)
+        r = os.path.normcase(os.path.realpath(root)).rstrip(os.sep)
         if p.startswith(r + os.sep):
             return True
     return False
@@ -8029,6 +8031,9 @@ def watch_config():
             return os.stat(CONFIG_PATH).st_mtime_ns
         except OSError:
             return None
+    with _CFG_LOCK:
+        if not _CFG_SAVED:
+            _CFG_SAVED.update(_read_config() or {})
     last = mtime()
     while True:
         time.sleep(3)
@@ -8036,19 +8041,38 @@ def watch_config():
         if m == last:
             continue
         last = m
-        try:
-            with open(CONFIG_PATH, encoding="utf-8") as f:
-                new = json.load(f)
-        except (OSError, ValueError):
-            continue
+        reload_config()
+
+
+def _read_config():
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def reload_config():
+    """Take the settings someone else changed in config.json. Only values
+    that differ from what this hub last saved count: the hub's own save
+    read back must not undo a change it has made since (a limit set a
+    moment ago). Returns the keys taken."""
+    with _CFG_LOCK:
+        new = _read_config()
+        if not isinstance(new, dict):
+            return []
+        missing = object()
+        taken = [k for k in _CFG_LIVE if k in new and new[k] != _CFG_SAVED.get(k, missing)]
+        if not taken:
+            return []
         was_contents = CFG.get("index_contents")
-        for k in _CFG_LIVE:
-            if k in new:
-                CFG[k] = new[k]
+        for k in taken:
+            CFG[k] = _CFG_SAVED[k] = new[k]
         CFG["_shares"] = compute_shares(CFG)
         CFG["_readonly"] = readonly_of(CFG)
-        if was_contents and not CFG.get("index_contents") and SEARCH:
-            SEARCH.clear_text()
+    if was_contents and not CFG.get("index_contents") and SEARCH:
+        SEARCH.clear_text()
+    return taken
 
 
 def base_urls():
@@ -8157,8 +8181,16 @@ def save_link_hub(url):
         write_json(LINK_PATH, link, private=True)
 
 
+_CFG_LOCK = threading.RLock()
+_CFG_SAVED = {}  # config.json as this hub last wrote it (see reload_config)
+
+
 def save_cfg():
-    write_json(CONFIG_PATH, {k: v for k, v in CFG.items() if not k.startswith("_")})
+    with _CFG_LOCK:
+        data = {k: v for k, v in CFG.items() if not k.startswith("_")}
+        write_json(CONFIG_PATH, data)
+        _CFG_SAVED.clear()
+        _CFG_SAVED.update(json.loads(json.dumps(data)))
 
 
 def cmd_link(args, fresh):
