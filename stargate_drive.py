@@ -410,7 +410,14 @@ def guard(app):
             if _level(environ, dest) != "write":
                 start_response("403 Forbidden", [("Content-Type", "text/plain"), ("Content-Length", "0")])
                 return [b""]
+        user = "device-" + (_device_of(environ) or "")
         if method in WRITE_METHODS:
+            # A device paused for changing lots of files reads, never changes:
+            # moves, copies and property changes included.
+            check = getattr(HUB, "guard", None)
+            if check and check(user):
+                start_response("403 Forbidden", [("Content-Type", "text/plain"), ("Content-Length", "0")])
+                return [b""]
             touched = [_share_of(environ.get("PATH_INFO", ""), raw=True)]
             if method in ("MOVE", "COPY"):
                 import urllib.parse
@@ -422,6 +429,11 @@ def guard(app):
                 return [b""]
 
         def sr(status, headers, exc_info=None):
+            # A rename or move counts towards the guard like a save or a
+            # delete (renaming every file is what ransomware does).
+            note = getattr(HUB, "guard_note", None)
+            if method == "MOVE" and note and str(status)[:1] == "2":
+                note(user, "renamed")
             headers = [(k, v) for k, v in headers if k.lower() not in ("server", "x-powered-by")]
             headers += [("Content-Security-Policy", "sandbox; default-src 'none'"),
                         ("X-Content-Type-Options", "nosniff"),

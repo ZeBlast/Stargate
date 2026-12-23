@@ -274,7 +274,7 @@ When a file on the hub is replaced or saved over, Stargate keeps the one that wa
 
 ### A device that changes lots of files is paused
 
-If a device's network drive saves over or deletes 200 files within 5 minutes (a script gone wrong, or ransomware on a laptop that has the drive mapped), Stargate pauses that device's drive: it can still open and copy files, but can't change, add or delete anything. Diagnostics shows it as a problem, the Activity log notes it, and **Devices** shows the device with **Allow again** (PIN). Before you allow it, check that computer. What it deleted is in the Trash, and what it saved over has its older version in Info. Change the numbers with `guard_files` and `guard_minutes` in config.json, or turn it off under **Menu › This computer** (PIN). Deletes and Replace from the Stargate page itself are never counted: you confirm those yourself.
+If a device's network drive saves over, renames or deletes 200 files within 5 minutes (a script gone wrong, or ransomware on a laptop that has the drive mapped), Stargate pauses that device's drive: it can still open and copy files, but can't change, add or delete anything. Diagnostics shows it as a problem, the Activity log notes it, and **Devices** shows the device with **Allow again** (PIN). Before you allow it, check that computer. What it deleted is in the Trash, and what it saved over has its older version in Info. Change the numbers with `guard_files` and `guard_minutes` in config.json, or turn it off under **Menu › This computer** (PIN). Deletes and Replace from the Stargate page itself are never counted: you confirm those yourself.
 
 ## Duplicates: same file or same name
 

@@ -3117,8 +3117,11 @@ def versions_expire():
     if not VERSIONS:
         return
     for r in VERSIONS.expired(_cfg_int("versions_days", stargate_versions.DEFAULT_DAYS)):
-        root = CFG["_shares"].get(r.get("share"))
-        if root is None:
+        # A folder no longer shared: its versions still move on, from where
+        # they were kept; with nowhere to find them, the record goes.
+        root = CFG["_shares"].get(r.get("share")) or r.get("root")
+        if not root:
+            VERSIONS.records.drop(r["id"])
             continue
         try:
             VERSIONS.purge(os.path.realpath(root), r, to_bin=send2trash if HAVE_TRASH else None)
@@ -4957,9 +4960,10 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
             shutil.move(staged, tmp)  # the landing zone can be on another disk
         finally:
             shutil.rmtree(os.path.dirname(staged), ignore_errors=True)
-        # The version before the edit: kept with the file's other versions
-        # (Info › Versions), or else copied to the Trash as before.
-        kept = share != PC_SHARE and keep_version(full, by=self.dev_id, why="edited")
+        # The version before the edit (the first save of an editing session):
+        # kept with the file's other versions (Info › Versions), or else
+        # copied to the Trash as before. Later saves keep no drafts.
+        kept = bool(data.get("keep_original")) and share != PC_SHARE and keep_version(full, by=self.dev_id, why="edited")
         if data.get("keep_original") and not kept:
             try:
                 st = os.stat(full)
@@ -7315,12 +7319,8 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
         if want:
             rows = [e for e in SEARCH.place_photos(want) if seen(e)]
             return self.send_json({"on": True, "place": want, "files": [out(e) for e in rows]})
-        places = []
-        for place, _n in SEARCH.places()[:300]:
-            rows = [e for e in SEARCH.place_photos(place) if seen(e)]
-            if rows:
-                places.append({"place": place, "count": len(rows), "cover": out(rows[0])})
-        places.sort(key=lambda p: (-p["count"], p["place"]))
+        places = [{"place": place, "count": n, "cover": out(cover)}
+                  for place, n, cover in SEARCH.place_summary(seen)]
         self.send_json({"on": True, "places": places,
                         "reading": SEARCH.status()["reading"]})
 
@@ -8733,6 +8733,34 @@ def photo_sharpness(full):
 
 
 SIMILAR_GROUPS = 200
+SHARP_PER_SET = 12        # a burst of 40 measures its 12 biggest photos, not all 40
+SIMILAR_MEASURE_S = 8     # then the page answers; what's left is measured on the next visit
+_SHARP = {}               # (path, mtime, size) -> sharpness: each photo is decoded once
+_SHARP_MAX = 20000
+
+
+def photo_sharpness_cached(full):
+    """photo_sharpness, remembered until the file changes."""
+    st = os.stat(full)
+    key = (full, st.st_mtime_ns, st.st_size)
+    if key in _SHARP:
+        return _SHARP[key]
+    sharp = photo_sharpness(full)
+    if len(_SHARP) >= _SHARP_MAX:
+        _SHARP.clear()
+    _SHARP[key] = sharp
+    return sharp
+
+
+def rank_similar(files, measure):
+    """A similar set's photos, the one to keep first: the sharpest, then the
+    biggest. Only hub photos are measured, and only the SHARP_PER_SET
+    biggest of them; measure(e) gives a sharpness or None."""
+    hub = sorted((e for e in files if e["dev"] == "hub"), key=lambda e: e.get("size") or 0, reverse=True)
+    sharp = {id(e): measure(e) for e in hub[:SHARP_PER_SET]}
+    ranked = [(e, sharp.get(id(e))) for e in files]
+    ranked.sort(key=lambda x: (x[1] is not None, x[1] or 0, x[0].get("size") or 0), reverse=True)
+    return ranked
 
 
 def similar_photos(devs, seen, out):
@@ -8751,17 +8779,20 @@ def similar_photos(devs, seen, out):
     if found is None:
         return {"groups": [], "smart": "busy", "message": sm.status()["message"]}
     groups = []
+    until = time.monotonic() + SIMILAR_MEASURE_S
+
+    def measure(e):
+        try:
+            full = resolve(e["share"], e["path"])
+            st = os.stat(full)
+            known = (full, st.st_mtime_ns, st.st_size)
+            if known in _SHARP or time.monotonic() < until:
+                return photo_sharpness_cached(full)
+        except (PathError, OSError):
+            pass
+        return None
     for files, score in found[:SIMILAR_GROUPS]:
-        ranked = []
-        for e in files:
-            sharp = None
-            if e["dev"] == "hub":
-                try:
-                    sharp = photo_sharpness(resolve(e["share"], e["path"]))
-                except (PathError, OSError):
-                    sharp = None
-            ranked.append((e, sharp))
-        ranked.sort(key=lambda x: (x[1] is not None, x[1] or 0, x[0].get("size") or 0), reverse=True)
+        ranked = rank_similar(files, measure)
         items = []
         for n, (e, sharp) in enumerate(ranked):
             item = out({k: v for k, v in e.items() if k not in ("dev", "path")}, e["dev"])
@@ -11527,7 +11558,8 @@ def start_network_drive():
             send2trash=send2trash if HAVE_TRASH else None, app_dir=APP_DIR,
             drive_port=CFG["_drive_port"], cert=LISTEN.cert, key=LISTEN.key, landing=LANDING,
             contexts=MTLS_CTX, handshake_mode=handshake_mode, cert_owner=cert_owner,
-            transition=mtls_transition_until, trash=drive_trash, access=access_level, guard=guard_blocked))
+            transition=mtls_transition_until, trash=drive_trash, access=access_level, guard=guard_blocked,
+            guard_note=lambda user, what: guard_note(drive_user_dev(user), what)))
         return f"Network drive (for laptops): https://{lan_ips()[0]}:{CFG['_drive_port']}/"
     except ImportError:
         return "Network drive is off: install it with  python -m pip install -r requirements.txt"

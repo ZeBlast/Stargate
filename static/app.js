@@ -6571,7 +6571,7 @@ async function renderDevices() {
     return `<div class="row dev-row${dup ? " dup" : ""}"><span class="nm">${esc(d.name)}${d.current ? " (this one)" : ""}
       <span class="badge ${d.role === "view" ? "warn" : "secondary"}">${d.role === "view" ? "View-only" : "Full"}</span>
       ${dup ? `<span class="badge warn">${ICONS.dup}Probably an old copy of “${esc(dup.name)}”</span>` : ""}
-      ${d.paused ? `<br><span class="guard-note">${ICONS.note}<span>Its network drive is paused: it saved over or deleted <span class="num">${(d.paused.count || 0).toLocaleString()}</span> files in a few minutes (${esc(ago(d.paused.at))}). Check that computer, then allow it again. Deleted files are in the Trash; files it saved over have their older version in Info.</span>
+      ${d.paused ? `<br><span class="guard-note">${ICONS.note}<span>Its network drive is paused: it saved over, renamed or deleted <span class="num">${(d.paused.count || 0).toLocaleString()}</span> files in a few minutes (${esc(ago(d.paused.at))}). Check that computer, then allow it again. Deleted files are in the Trash; files it saved over have their older version in Info.</span>
         <button class="btn xs" data-guard-resume="${esc(d.id)}">Allow again</button></span>` : ""}
       <br><small class="meta">Paired ${fmtDate(d.created)} · last used ${ago(d.last_seen)} · ${esc(d.ip || "")}</small>
       ${pl ? `<br><small class="meta">${ICONS.folder}Shares folders with the hub: ${pl.shares.length ? pl.shares.map(esc).join(", ") : "none chosen yet"} · ${pl.online ? "reachable now" : "out of reach right now"}. Turn this off in the Stargate app on the phone (Settings).</small>` : ""}

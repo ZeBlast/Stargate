@@ -87,6 +87,63 @@ class Grouping(unittest.TestCase):
         groups = m.similar([1, 2, 4, 5], [0, 1, 2, 3], 0.999, 900, 40)
         self.assertEqual([sorted(g) for g, _ in groups], [[1, 4, 5]])
 
+    def test_a_slow_pan_does_not_chain_into_one_set(self):
+        # 10, 11 and 12 turn a little each time: neighbours match, the ends don't
+        import math
+        con = sqlite3.connect(self.db)
+        for i, deg in ((10, 0), (11, 18), (12, 36)):
+            v = np.zeros(self.w.DIM, dtype=np.float32)
+            v[5], v[6] = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+            con.execute("INSERT INTO vecs VALUES (?, ?)", (i, v.astype("<f2").tobytes()))
+        con.commit()
+        con.close()
+        m = self.w.Matrix(np, self.db)
+        groups = m.similar([10, 11, 12], [0, 60, 120], 0.93, 900, 40)
+        self.assertEqual([sorted(g) for g, _ in groups], [[10, 11]])
+        self.assertGreaterEqual(groups[0][1], 0.93)
+
+
+class Sharpness(unittest.TestCase):
+    """Measuring sharpness decodes whole photos: each photo is measured once
+    (until it changes), and a big set measures only some of its photos."""
+
+    def setUp(self):
+        import stargate
+        self.sg = stargate
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, self.dir, True)
+        self.calls = []
+        real = stargate.photo_sharpness
+        self.addCleanup(setattr, stargate, "photo_sharpness", real)
+        stargate.photo_sharpness = lambda full: self.calls.append(full) or 1.0
+        stargate._SHARP.clear()
+
+    def test_a_photo_is_measured_once_until_it_changes(self):
+        p = os.path.join(self.dir, "a.jpg")
+        with open(p, "wb") as f:
+            f.write(b"one")
+        self.assertEqual(self.sg.photo_sharpness_cached(p), 1.0)
+        self.assertEqual(self.sg.photo_sharpness_cached(p), 1.0)
+        self.assertEqual(len(self.calls), 1)
+        with open(p, "wb") as f:
+            f.write(b"longer now")
+        self.sg.photo_sharpness_cached(p)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_a_big_set_measures_only_its_biggest_photos(self):
+        files = [{"dev": "hub", "size": n, "name": f"{n}.jpg"} for n in range(50)]
+        seen = []
+        ranked = self.sg.rank_similar(files, lambda e: seen.append(e["size"]) or float(e["size"]))
+        self.assertEqual(sorted(seen, reverse=True), list(range(49, 49 - self.sg.SHARP_PER_SET, -1)))
+        self.assertEqual(ranked[0][0]["size"], 49)
+        self.assertEqual(len(ranked), 50)
+
+    def test_linked_photos_are_never_measured(self):
+        files = [{"dev": "laptop", "size": 5}, {"dev": "hub", "size": 1}]
+        seen = []
+        self.sg.rank_similar(files, lambda e: seen.append(e["dev"]) or 2.0)
+        self.assertEqual(seen, ["hub"])
+
 
 SIMILAR_FILES = {
     "red.jpg": ((225, 15, 15), None),

@@ -10,7 +10,7 @@
 - **A green check on Transfers** when every file of a job matched its original's fingerprint.
 - **Similar photos** on the Search page: bursts and near-identical shots in sets, with the sharpest suggested to keep and the rest one tap from the Trash (needs smart search).
 - **Older versions of a file**: a file replaced or saved over on the hub (Replace, a wormhole, the text editor, the network drive) keeps the one before for 30 days, listed in Info with **Put back**.
-- **A device that changes lots of files is paused**: 200 saves over or deletes in 5 minutes over the network drive, and that device's drive can only read until you allow it again (PIN).
+- **A device that changes lots of files is paused**: 200 saves over, renames or deletes in 5 minutes over the network drive, and that device's drive can only read until you allow it again (PIN).
 - **On this day** on the home page: photos and videos taken on today's date in earlier years.
 - **Places** (off until you turn it on): photos grouped by the town they were taken in, named on the hub from its own list of towns, under Search › Places.
 - **Only one copy** on the Storage page: which folders have files on one disk only, with **Back up…** to start a wormhole from there.
