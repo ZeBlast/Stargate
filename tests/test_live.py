@@ -372,6 +372,10 @@ class LiveHubTests(unittest.TestCase):
     def test_signing_out_ends_the_stream(self):
         ck, _ = self.pair()
         s = self.stream(cookie=ck)
+        # earlier tests wrote into Pictures: let that settle before watching
+        # (a folder changed in the last 2 s is looked at again), so news
+        # after the logout can only be about the new file
+        time.sleep(2.5)
         self.watch(s, "Pictures", cookie=ck)
         st, _, _ = self.hub.post("/api/logout", {}, cookie=ck)
         self.assertEqual(st, 200)
