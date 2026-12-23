@@ -8,6 +8,8 @@ def paths(c): return [("relay" if p.is_relay else "direct") + ("*" if p.is_selec
 async def make():
     b = iroh.EndpointBuilder(); b.apply_minimal()
     b.relay_mode(iroh.RelayMode.custom_from_urls([RELAY])); b.alpns([ALPN]); b.bind_addr("0.0.0.0:0")
+    if os.environ.get("RELAY_CA"): b.relay_trust_roots(open(os.environ["RELAY_CA"]).read())
+    if os.environ.get("SECRET_HEX"): b.secret_key(bytes.fromhex(os.environ["SECRET_HEX"]))
     ep = await b.bind(); await asyncio.wait_for(ep.online(), 20)
     ext = os.environ.get("EXTERNAL_IP")
     if ext:

@@ -39,3 +39,9 @@ k1, c1 = ca(True); open(f"{out}/stargate-ca.pem", "wb").write(c1.public_bytes(se
 leaf(k1, c1, ["127.0.0.1"], "relay-local")
 leaf(k1, c1, ["127.0.0.1", "203.0.113.5"], "relay-public")   # public address: outside the CA's constraints
 print("ok")
+# A separate CA for a hub's relay: no name constraints, because a relay for
+# friends sits at a public address. Friends pin this CA (relay_trust_roots).
+k2, c2 = ca(False); open(f"{out}/relay-ca.pem", "wb").write(c2.public_bytes(serialization.Encoding.PEM))
+leaf(k2, c2, ["198.51.100.1", "127.0.0.1"], "relay-own")
+leaf(k1, c1, ["198.51.100.1"], "relay-phoneca")   # phone CA vouching for a public address: should be refused
+print("relay certs ok")

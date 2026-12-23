@@ -1,0 +1,29 @@
+diff --git a/src/endpoint.rs b/src/endpoint.rs
+index 7bc466e..6076a69 100644
+--- a/src/endpoint.rs
++++ b/src/endpoint.rs
+@@ -170,6 +170,24 @@ impl EndpointBuilder {
+         self.map(|b| b.alpns(alpns));
+     }
+ 
++    /// Trust only these CA certificates (PEM, one or more) for TLS to relays
++    /// and other non-iroh services, instead of the public web's roots.
++    ///
++    /// Added for Stargate: a hub that runs a relay for its friends uses its own
++    /// certificate, and its friends pin it here. Connections between endpoints
++    /// are unaffected: those are authenticated by the endpoints' own keys.
++    pub fn relay_trust_roots(&self, pem: String) -> Result<(), IrohError> {
++        use rustls::pki_types::{CertificateDer, pem::PemObject};
++        let roots = CertificateDer::pem_slice_iter(pem.as_bytes())
++            .collect::<Result<Vec<_>, _>>()
++            .map_err(|e| IrohError::invalid_input(format!("invalid PEM certificate: {e:?}")))?;
++        if roots.is_empty() {
++            return Err(IrohError::invalid_input("no certificate found in PEM"));
++        }
++        self.map(|b| b.ca_tls_config(iroh_relay::tls::CaTlsConfig::custom_roots(roots)));
++        Ok(())
++    }
++
+     /// Set the relay mode.
+     pub fn relay_mode(&self, mode: &RelayMode) {
+         let mode = mode.0.clone();
