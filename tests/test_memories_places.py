@@ -78,8 +78,9 @@ class OnTheHub(unittest.TestCase):
             "Pictures/no-date.jpg": photo(),
         })
         cls.hub.login()
-        ok = wait_for(lambda: (cls.hub.request("GET", "/api/memories")[1].get("years") or [None])[-1:] != [None]
-                      and len(cls.hub.request("GET", "/api/memories")[1]["years"]) == 2, timeout=60)
+        # every dated photo read, not just one of each year (the index reads them in the background)
+        ok = wait_for(lambda: [(y["ago"], y["count"]) for y in cls.hub.request("GET", "/api/memories")[1].get("years", [])]
+                      == [(2, 1), (5, 2)], timeout=60)
         if not ok:
             cls.hub.stop()
             raise RuntimeError("the photos' dates were never read")
