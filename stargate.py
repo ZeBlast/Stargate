@@ -84,6 +84,7 @@ import stargate_health
 import stargate_autobackup
 import stargate_power
 import stargate_guests  # guest and drop links: records and the /g/ routes
+import stargate_friends  # friend hubs: sending files and folders to someone else's Stargate
 from stargate_guests import (DROP_MAX_FILES, DROP_SIZES, GUEST_CHOICES, MAX_GUESTS, drop_held, drop_hold_dir,
                              drop_public, drop_release, guest_allows, guest_claim, guest_expiry, guest_keep, guest_ok,
                              guest_spent, guest_target, guest_update, guests_all, guests_live, revoke_guest)  # noqa: F401
@@ -2661,6 +2662,8 @@ STEPUP_PATHS = {
     "/api/access",  # folder access per device
     "/api/activity", "/api/activity/clear", "/api/trash/purge", "/api/trash/empty", "/api/guests/new",
     "/api/guests/drop",  # accepting files a visitor sent
+    # Friend hubs: turning it on, the relay, friend codes, adding or removing a friend, accepting what one sent
+    "/api/friends/settings", "/api/friends/code", "/api/friends/add", "/api/friends/remove", "/api/friends/answer",
     "/api/offload/ack", "/api/links/new", "/api/links/remove",
     "/api/remote/new", "/api/remote/approve", "/api/remote/remove",
     "/api/drive/password", "/api/landing/release", "/api/handover/approve", "/api/offload/originals",
@@ -2681,7 +2684,7 @@ STEPUP_PATHS = {
 # server, whatever the page shows. GETs are reads, except these:
 VIEW_DENY_GET = ("/api/devices", "/api/access", "/api/landing", "/api/drive", "/api/cloud", "/api/offload", "/api/activity",
                  "/api/clip", "/api/links", "/api/trash", "/api/guests", "/api/remote", "/api/pair/state",
-                 "/api/proton", "/api/health", "/api/autobackup", "/api/recovery")
+                 "/api/proton", "/api/health", "/api/autobackup", "/api/recovery", "/api/friends")
 # ...and these POSTs are reads too (or about the device itself).
 VIEW_OK_POST = {"/api/logout", "/api/stepup", "/api/cert/new", "/api/cert/csr", "/api/list", "/api/thumbs", "/api/search",
                 "/api/meta", "/api/presence", "/api/storage/folder", "/api/inbox/done", "/api/zip",
@@ -3773,7 +3776,7 @@ def cmd_remote(args):
         print(f"  removed {x['id']} {x.get('name', '')}: certificate {x['cert']}, tailnet node {x.get('overlay')}")
 
 
-class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
+class Handler(stargate_guests.GuestRoutes, stargate_friends.FriendRoutes, http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def send_response(self, code, message=None):
@@ -4297,6 +4300,14 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
             if path == "/api/guests/revoke" and method == "POST":
                 gid = str(self.read_json().get("id", ""))
                 return self.send_json({"ok": revoke_guest(gid, self.dev_id)})
+            if path == "/api/friends" and method == "GET":
+                return self.api_friends()
+            if path.startswith("/api/friends/") and method == "POST":
+                fn = {"settings": self.api_friends_settings, "code": self.api_friends_code, "add": self.api_friends_add,
+                      "remove": self.api_friends_remove, "send": self.api_friends_send, "answer": self.api_friends_answer,
+                      "cancel": self.api_friends_cancel}.get(path[len("/api/friends/"):])
+                if fn:
+                    return fn()
             self.drain()
             self.error_json(404, "Not found")
         except CloudConfirm as e:
@@ -5063,6 +5074,7 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
             "access": device_rules(self.dev_id),  # this device's own folder rules, if any
             "away": CFG.get("_away"),
             "remote_channel": bool(channel_cfg()),
+            "friends": stargate_friends.enabled() and self.role != "view",
             "search": SEARCH.status() if SEARCH else None,
             "upload_share": CFG.get("upload_share") if CFG.get("upload_share") in CFG["_shares"] else None,
             "peers": CFG.get("_peers", []),
@@ -11967,6 +11979,8 @@ def main():
     LANDING = stargate_scan.Landing(CFG["landing_dir"], scanner, bool(CFG.get("require_scan", True)), landing_deliver)
     LANDING.on_change = lambda: (LIVE.publish_landing(), LIVE.nudge())  # Airlock and folders update live
     LANDING.before_replace = drive_before_replace  # a save over the drive keeps the file it replaces
+    if (CFG.get("friends") or {}).get("enabled"):
+        threading.Thread(target=stargate_friends.start, name="stargate-friends-start", daemon=True).start()
     global UPLOADS, JOBS, INDEX, IS_HUB
     get_hashes()
     UPLOADS = Uploads(CFG["landing_dir"])
@@ -12096,6 +12110,7 @@ def main():
 
 
 stargate_guests.bind(sys.modules[__name__])  # the guest routes reach this module's state as sg
+stargate_friends.bind(sys.modules[__name__])  # so do the friend hub routes
 
 
 if __name__ == "__main__":

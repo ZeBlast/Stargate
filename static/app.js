@@ -6007,7 +6007,7 @@ function openCtx(x, y, html) {
 function closeCtx() { $("#ctx").hidden = true; }
 const CTX_ICON = { open: "open", save: "save", share: "share", "copy-to": "copyTo", "move-to": "moveTo", send: "send", "clip-copy": "copyTo", "clip-cut": "cut", paste: "paste",
   rename: "pencil", info: "info", delete: "trash", upload: "upload", mkdir: "folderPlus", "select-all": "checkSq", view: "grid", refresh: "refresh", "show-folder": "folder",
-  zip: "archive", "zip-here": "archive", newtext: "file", edit: "pencil", fav: "star", "album-add": "album", guest: "guest", "guest-here": "guest", "guest-once": "link", proton: "cloud",
+  zip: "archive", "zip-here": "archive", newtext: "file", edit: "pencil", fav: "star", "album-add": "album", guest: "guest", "guest-here": "guest", "guest-once": "link", "friend-send": "send", proton: "cloud",
   access: "lock", "access-here": "lock", "wm-add": "flow", "wm-add-here": "flow", "open-tab": "plus", "pc-share": "share", "pc-share-here": "share", pin: "pin", "pin-here": "pin" };
 function ctxBtn(act, label, opts = {}) {
   const key = opts.key ? opts.key.replace("Ctrl+", MOD.trim() === "⌘" ? "⌘" : "Ctrl+") : "";
@@ -6032,6 +6032,7 @@ function itemMenu(entries) {
     ${!isView() && files.length ? ctxBtn("album-add", "Add to album…") : ""}
     ${!isView() && one && one.dir ? ctxBtn("guest", "Share with a guest…") : ""}
     ${!isView() && one && one.share !== "@inbox" && !String(one.share).startsWith("@") ? ctxBtn("guest-once", "One-time link…") : ""}
+    ${friendSendOffered(entries) ? ctxBtn("friend-send", "Send to a friend…") : ""}
     ${protonOffered(one) ? ctxBtn("proton", "Share via Proton Drive…") : ""}
     ${!isView() && one && one.dir && accessable(one.share) ? ctxBtn("access", "Who can see this…") : ""}
     ${one && one.dir && one.share === "@pc" && state.info && state.info.here ? ctxBtn("pc-share", "Share this folder…") : ""}
@@ -6171,6 +6172,7 @@ async function runAction(act, entries) {
     case "album-add": return addToAlbum(entries.filter((f) => !f.dir));
     case "guest": return guestDialog({ share: one.share, path: one.rel, name: one.name });
     case "guest-once": return guestDialog({ share: one.share, path: one.rel, name: one.name, file: !one.dir }, true);
+    case "friend-send": return friendSendDialog(entries);
     case "proton": return protonDialog({ share: one.share, path: one.rel, name: one.name, file: !one.dir });
     case "guest-here": return guestDialog({ share: state.share, path: state.path, name: state.path ? state.path.split("/").pop() : folderName(state.share) });
     case "access": return openFolderAccess(one.share, one.rel);
@@ -6627,9 +6629,11 @@ async function renderDevices() {
           <div class="btn-row"><button class="btn small${mc.required ? " ghost" : " primary"}" id="certsToggle">${mc.required ? "Turn off" : "Turn on"}</button>
           <a class="btn small ghost" href="#/certificate">This device's certificate</a></div></section>
         <section class="panel"><h2>${ICONS.link}${esc(N("guests"))}</h2>${isView() ? "" : `<div class="btn-row"><button class="btn small" data-drop-new>${ICONS.upload}Ask a visitor for files…</button></div>`}<div id="guestList"><p class="hint">Loading…</p></div></section>
+        ${isView() ? "" : `<section class="panel"><h2>${ICONS.send}Friends</h2><div id="friendsBox"><p class="hint">Loading…</p></div></section>`}
       </aside>
     </div>`;
   paintGuests();
+  paintFriends();
   if (state.info && state.info.remote_channel) paintRemote();
   $("#certsToggle").addEventListener("click", async () => {
     const on = !mc.required;

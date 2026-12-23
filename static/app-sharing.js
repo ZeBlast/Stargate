@@ -691,3 +691,150 @@ document.addEventListener("click", async (e) => {
   if (!b) return;
   try { await postJSON("/api/guests/revoke", { id: b.dataset.guestStop }); toast("Guest link stopped", { desc: "It stops working at once, even mid-download." }); paintGuests(); } catch (err) { toast(err.message, { type: "error" }); }
 });
+/* ------------------------------------------------------------ friend hubs (hub to hub, over the internet) */
+
+// Two people who both run Stargate send each other files and folders directly. The hub does the
+// work (stargate_friends.py); this panel turns it on, makes and adds friend codes, and accepts or
+// declines what a friend sends. Accepted files go through the virus check into From friends.
+function friendSendOffered(entries) {
+  return !isView() && state.info && state.info.friends && entries.length &&
+    entries.every((e) => e.share && !String(e.share).startsWith("@") && !String(e.share).includes(":"));
+}
+const FRIEND_STATES = { preparing: "Getting ready", sent: "Waiting for them to accept", receiving: "Sending", delivered: "Delivered",
+  partly: "Delivered, with some files missing", declined: "Declined", cancelled: "Stopped", error: "Couldn't send", waiting: "Waiting for you" };
+function friendInRow(o) {
+  const pct = o.total ? Math.min(100, Math.round(o.got / o.total * 100)) : 100;
+  const names = o.names.map(esc).join(", ") + (o.files > o.names.length ? `, and ${o.files - o.names.length} more` : "");
+  return `<div class="row"><span class="nm">${ICONS.inbox} From ${esc(o.from)} <span class="badge${o.state === "waiting" ? " warn" : ""}">${esc(o.state === "receiving" ? `Receiving ${pct}%` : FRIEND_STATES[o.state] || o.state)}</span>
+    <br><small class="meta">${o.files} file${o.files === 1 ? "" : "s"}, ${fmtSize(o.total)} · ${ago(o.received)}${o.folder ? ` · into ${esc(o.folder)}` : ""}</small>
+    <br><small class="meta">${names}</small>${o.note ? `<br><small class="meta">“${esc(o.note)}”</small>` : ""}
+    ${o.failed.length ? `<br><small class="meta">${o.failed.map((f) => `${esc(f.p)}: ${esc(f.error)}`).join("<br>")}</small>` : ""}</span>
+    ${o.state === "waiting" ? `<button class="btn small primary" data-friend-op="accept" data-friend-id="${esc(o.id)}">Accept</button><button class="btn small ghost" data-friend-op="decline" data-friend-id="${esc(o.id)}">Decline</button>` : ""}</div>`;
+}
+function friendOutRow(o) {
+  const live = ["preparing", "sent", "receiving"].includes(o.state);
+  return `<div class="row"><span class="nm">${ICONS.send} To ${esc(o.to)} <span class="badge">${esc(FRIEND_STATES[o.state] || o.state)}</span>
+    <br><small class="meta">${o.files} file${o.files === 1 ? "" : "s"}, ${fmtSize(o.total)} · ${ago(o.created)}${o.error ? ` · ${esc(o.error)}` : o.state === "preparing" && o.waiting ? ` · ${esc(o.waiting)}` : ""}${o.result && o.result.failed ? ` · ${o.result.failed} couldn't be sent` : ""}</small></span>
+    ${live ? `<button class="btn small ghost" data-friend-cancel="${esc(o.id)}">Stop</button>` : ""}</div>`;
+}
+let friendsTimer = 0;
+async function paintFriends() {
+  const box = $("#friendsBox");
+  clearTimeout(friendsTimer);
+  if (!box) return;
+  let r;
+  try { r = await api("/api/friends"); } catch (err) { box.innerHTML = `<p class="hint">${esc(err.message)}</p>`; return; }
+  if (!r.available && !r.enabled) {
+    box.innerHTML = `<p class="hint">Send files and folders straight to a friend who also runs Stargate, over the internet. This PC needs Stargate's build of the iroh library first: see tools/iroh_build in the Stargate folder.</p>`;
+    return;
+  }
+  if (!r.enabled) {
+    box.innerHTML = `<p class="hint">Send files and folders straight to a friend who also runs Stargate, over the internet. Your hubs connect directly; one of you runs a small relay that introduces them. Nothing is copied until the person receiving presses Accept, and every file is virus-checked.</p>
+      <div class="btn-row"><button class="btn small primary" data-friends-on>Turn on</button></div>`;
+    return;
+  }
+  const rl = r.relay;
+  box.innerHTML = `${r.error ? `<p class="hint warn">${esc(r.error)}</p>` : ""}
+    <p class="hint">${r.home_relay ? `Found through ${r.home_relay_own ? "this hub's own relay" : "a friend's relay"}.` : "Turn on Relay for friends below, or add a friend who runs one, so friends can find this hub."}</p>
+    <div class="btn-row"><button class="btn small" data-friend-code${r.home_relay ? "" : " disabled"}>Make a friend code</button><button class="btn small" data-friend-add>Add a friend…</button></div>
+    ${r.in.length ? `<h3>Sent to you</h3><div class="rows">${r.in.map(friendInRow).join("")}</div>` : ""}
+    <h3>Friends</h3>${r.friends.length ? `<div class="rows">${r.friends.map((f) => `<div class="row"><span class="nm">${ICONS.hub} ${esc(f.name)}${f.path ? ` <span class="badge secondary">${f.path === "direct" ? "Direct" : "Through the relay"}</span>` : ""}
+      <br><small class="meta">Added ${ago(f.added)} · key ${esc(f.short)}…</small></span><button class="btn small ghost" data-friend-remove="${esc(f.id)}" data-friend-name="${esc(f.name)}">Remove</button></div>`).join("")}</div>`
+      : `<p class="hint">None yet. Make a friend code and send it to your friend (by text or email), or paste theirs with Add a friend.</p>`}
+    ${r.out.length ? `<h3>You sent</h3><div class="rows">${r.out.map(friendOutRow).join("")}</div>` : ""}
+    <h3>Relay for friends <span class="badge${rl.running ? " secondary" : ""}">${rl.run ? (rl.running ? "On" : "Not running") : "Off"}</span></h3>
+    <form class="off-form" id="relayForm">
+      <p class="hint">A relay lets your friends' hubs find this one across the internet. Only hubs with a friend code from you (or from a friend who uses your relay) can use it, and it can't read what passes through. It needs these ports forwarded to this PC on your router: ${rl.port} (TCP), and ${rl.quic_port} and ${rl.hub_port} (UDP).${rl.installed ? "" : " <b>The relay program (iroh-relay) isn't installed on this PC yet.</b>"}</p>
+      ${rl.error ? `<p class="hint warn">${esc(rl.error)}</p>` : ""}
+      <label class="chk"><input type="checkbox" name="run"${rl.run ? " checked" : ""}> Run a relay for friends on this hub</label>
+      <label class="field"><span>This hub's public address</span><input name="host" value="${esc(rl.public_host)}" placeholder="203.0.113.7 or home.example.org"></label>
+      <div class="row-actions"><label class="field"><span>Port (TCP)</span><input name="port" type="number" value="${rl.port}"></label><label class="field"><span>Relay port (UDP)</span><input name="quic" type="number" value="${rl.quic_port}"></label><label class="field"><span>Hub port (UDP)</span><input name="hubp" type="number" value="${rl.hub_port}"></label></div>
+      <div class="row-actions"><button type="button" class="btn small ghost" data-friends-off>Turn off Friends</button><span class="grow"></span><button class="btn small">Save</button></div></form>`;
+  box.querySelector("#relayForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await postJSON("/api/friends/settings", { relay: { run: f.run.checked, public_host: f.host.value.trim(), port: +f.port.value, quic_port: +f.quic.value, hub_port: +f.hubp.value } });
+      toast("Saved", { type: "success" });
+      paintFriends();
+    } catch (err) { if (err.message) toast(err.message, { type: "error" }); }
+  });
+  if (r.in.some((o) => o.state === "receiving") || r.out.some((o) => ["preparing", "sent", "receiving"].includes(o.state)))
+    friendsTimer = setTimeout(paintFriends, 3000);
+}
+function friendCodeSheet() {
+  return postJSON("/api/friends/code", {}).then((r) => {
+    const until = new Date(r.exp * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+    const body = openSheet("Your friend code", `<div class="pair guest-made">
+      <p class="hint">Send this to your friend over a private message. They paste it under Devices › Friends › Add a friend on their hub. It works <b>once</b>, until <b>${esc(until)}</b>.</p>
+      <textarea readonly id="friendCode" rows="6" class="code-box">${esc(r.code)}</textarea>
+      <div class="row-actions"><span class="grow"></span><button class="btn primary" data-copy-friend>Copy</button></div>
+      <p class="hint">Anyone who has this code before your friend uses it can become your friend instead, so don't post it anywhere public.</p></div>`);
+    body.querySelector("[data-copy-friend]").addEventListener("click", () => copyText(body.querySelector("#friendCode").value, body.querySelector("#friendCode")));
+  }).catch((err) => { if (err.message) toast(err.message, { type: "error" }); });
+}
+function friendAddSheet() {
+  const body = openSheet("Add a friend", `<form class="off-form" id="friendAddForm">
+    <p class="hint">Paste the friend code your friend sent you. Their hub must be on, with Friends turned on.</p>
+    <textarea name="code" rows="6" required placeholder="SGF1-…"></textarea>
+    <div class="row-actions"><span class="grow"></span><button type="button" class="btn" data-f-x>Cancel</button><button class="btn primary">Add</button></div></form>`);
+  body.querySelector("[data-f-x]").addEventListener("click", closeSheet);
+  body.querySelector("#friendAddForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector(".primary");
+    btn.disabled = true;
+    try {
+      const r = await postJSON("/api/friends/add", { code: e.target.code.value.trim() });
+      closeSheet();
+      toast(`${r.name} is now your friend`, { type: "success", desc: "You can send each other files and folders." });
+      paintFriends();
+    } catch (err) { btn.disabled = false; if (err.message) toast(err.message, { type: "error" }); }
+  });
+}
+async function friendSendDialog(entries) {
+  let r;
+  try { r = await api("/api/friends"); } catch (err) { return toast(err.message, { type: "error" }); }
+  if (!r.friends.length) return toast("Add a friend first", { desc: "Devices › Friends › Add a friend, with their friend code." });
+  const body = openSheet(`Send ${countLabel(entries)} to a friend`, `<form class="off-form" id="friendSendForm">
+    <fieldset class="field"><span>To</span><div class="seg">${r.friends.map((f, i) => `<label class="chk"><input type="radio" name="to" value="${esc(f.id)}"${i === 0 ? " checked" : ""}>${esc(f.name)}</label>`).join("")}</div></fieldset>
+    <label class="field"><span>A note (optional)</span><input name="note" maxlength="300"></label>
+    <p class="hint">They see the names and sizes first, and nothing is copied until they press Accept. Folders go with everything inside them, except hidden files.</p>
+    <div class="row-actions"><span class="grow"></span><button type="button" class="btn" data-f-x>Cancel</button><button class="btn primary">Send</button></div></form>`);
+  body.querySelector("[data-f-x]").addEventListener("click", closeSheet);
+  body.querySelector("#friendSendForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      const s = await postJSON("/api/friends/send", { to: f.to.value, note: f.note.value.trim(), items: entries.map((x) => ({ share: x.share, path: x.rel != null ? x.rel : x.path })) });
+      closeSheet();
+      toast(`Offered ${s.files} file${s.files === 1 ? "" : "s"} (${fmtSize(s.total)})`, { type: "success", desc: "They'll see it once their hub is online. Devices › Friends shows how it's going." });
+    } catch (err) { if (err.message) toast(err.message, { type: "error" }); }
+  });
+}
+document.addEventListener("click", async (e) => {
+  const t = e.target;
+  try {
+    if (t.closest("[data-friends-on]")) { await postJSON("/api/friends/settings", { enabled: true }); await refreshInfo(); return paintFriends(); }
+    if (t.closest("[data-friends-off]")) {
+      if (!await confirmDialog("Turn off Friends?", "Friends can't send you anything, and transfers in progress stop until you turn it on again. Your friends stay on the list.", "Turn off")) return;
+      await postJSON("/api/friends/settings", { enabled: false }); await refreshInfo(); return paintFriends();
+    }
+    if (t.closest("[data-friend-code]")) return friendCodeSheet();
+    if (t.closest("[data-friend-add]")) return friendAddSheet();
+    const rm = t.closest("[data-friend-remove]");
+    if (rm) {
+      if (!await confirmDialog(`Remove ${rm.dataset.friendName}?`, "Their hub can't send you anything any more, and transfers between you stop. To be friends again, one of you makes a new friend code.", "Remove", true)) return;
+      await postJSON("/api/friends/remove", { id: rm.dataset.friendRemove }); return paintFriends();
+    }
+    const op = t.closest("[data-friend-op]");
+    if (op) {
+      const accept = op.dataset.friendOp === "accept";
+      if (!accept && !await confirmDialog("Decline these files?", "Nothing is copied, and your friend's hub is told you declined.", "Decline", true)) return;
+      await postJSON("/api/friends/answer", { id: op.dataset.friendId, op: op.dataset.friendOp });
+      toast(accept ? "Accepted" : "Declined", { type: "success", desc: accept ? "The files come straight from your friend's hub, then through the virus check into From friends." : "" });
+      return paintFriends();
+    }
+    const c = t.closest("[data-friend-cancel]");
+    if (c) { await postJSON("/api/friends/cancel", { id: c.dataset.friendCancel }); return paintFriends(); }
+  } catch (err) { if (err.message) toast(err.message, { type: "error" }); }
+});

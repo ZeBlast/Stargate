@@ -20,3 +20,10 @@ pip install maturin==1.17.0 && maturin build --release`.
 The relay certificate must not come from the hub's phone CA: that CA may only vouch for
 home-network addresses, and a relay for friends sits at a public address. Use a separate CA
 for the relay and put it in the friend code.
+
+## The relay program
+
+Relay for friends runs `iroh-relay` 1.7.0, iroh's own relay, unchanged. The same workflow builds it
+for each platform (`cargo install iroh-relay --version 1.7.0 --features server --locked`). The hub
+looks for it in `tools/bin/` (iroh-relay, or iroh-relay.exe on Windows), then on PATH; or set
+`friends.relay.binary` in config.json.

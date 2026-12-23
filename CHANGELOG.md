@@ -15,6 +15,7 @@
 - **Places** (off until you turn it on): photos grouped by the town they were taken in, named on the hub from its own list of towns, under Search › Places.
 - **Text in photos and scans** (off until you turn it on): search finds the words in screenshots, receipts, signs and scanned PDFs, read on the hub itself by a small text model it downloads once (about 115 MB). Info on a photo shows its words, with **Copy the text**.
 - **Only one copy** on the Storage page: which folders have files on one disk only, with **Back up…** to start a wormhole from there.
+- **Friends** (off until you turn it on): send files and folders straight to a friend who also runs Stargate, over the internet, hub to hub. Make a friend code, they paste it, and you can send each other things with right-click › *Send to a friend*. Nothing is copied until they press **Accept**, every file is virus-checked, and a transfer that stops picks up where it stopped. One of you runs a small relay that introduces the hubs; no outside service is used. Needs Stargate's build of the iroh library (see `tools/iroh_build/`).
 - **Troubleshooting**: [docs/troubleshooting.md](docs/troubleshooting.md), organised by what you see.
 - For developers: the tests run on GitHub for Windows, macOS and Linux; the page script is split over several files, and guest links and `--send` have their own modules.
 

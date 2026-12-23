@@ -1,4 +1,5 @@
-# Builds Stargate's copy of iroh's Python library (the "iroh" package),
+# Builds Stargate's copy of iroh's Python library (the "iroh" package) and
+# iroh's relay program (iroh-relay 1.7.0, unchanged, for Relay for friends),
 # with one change: EndpointBuilder.relay_trust_roots(), so a hub can trust a
 # friend's relay certificate instead of the public web's certificate
 # authorities. Source: iroh-ffi v2.0.0 from github.com/n0-computer/iroh-ffi,
@@ -78,6 +79,12 @@ jobs:
           $PY -m pip install "maturin==$MATURIN_VERSION"
           cd ffi
           $PY -m maturin build --release --locked --target ${{ matrix.target }} ${{ matrix.args }} --out ../dist
+      - name: Build the relay program (iroh-relay, for Relay for friends)
+        shell: bash
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo install iroh-relay --version 1.7.0 --features server --locked --target ${{ matrix.target }} --root relay
+          cp relay/bin/iroh-relay* dist/
       - name: Fingerprints
         shell: bash
         run: cd dist && (sha256sum * 2>/dev/null || shasum -a 256 *) | tee SHA256SUMS

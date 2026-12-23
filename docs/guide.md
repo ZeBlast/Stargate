@@ -643,6 +643,28 @@ Good to know:
 - **Turn off Proton Drive sharing** signs Stargate out of Proton. Links you already made keep working until they end or you remove them in the Proton Drive app.
 - Only the owner can do any of this, and each step needs the PIN.
 
+## Sending to a friend's Stargate (Friends, optional, off by default)
+
+If a friend also runs Stargate, your two hubs can send each other files and folders directly over the internet. Nothing goes through a cloud service.
+
+**What you need.**
+- Stargate's build of the iroh library on each PC (see `tools/iroh_build/README.md`). The `iroh` package on PyPI won't do: it can't trust your relay's certificate.
+- One of you runs **Relay for friends**: a small program (`iroh-relay`, from the same build) that helps the two hubs find each other. That person forwards three ports on their router to the hub PC: one TCP port and two UDP ports (3443, 7842 and 7843 unless you change them), and types the router's public address. The relay is only for your friends: it needs a password that only friend codes carry, and it can't read what passes through it.
+
+**Becoming friends.**
+1. Devices › Friends › **Turn on** (PIN).
+2. One of you presses **Make a friend code** (PIN) and sends it by text or email. It works once, within 24 hours.
+3. The other presses **Add a friend…** (PIN) and pastes it. Both hubs now list each other.
+
+**Sending.** Right-click files or folders › **Send to a friend…**, pick the friend, add a note if you like. They see the names and sizes under Devices › Friends and press **Accept** (PIN) or **Decline**. Nothing is copied before Accept.
+
+**Receiving.** Accepted files come straight from your friend's hub, are checked against what was sent, go through the virus check, and land in *From friends* in your upload folder, in a folder named after your friend and the date. If the connection drops or a hub restarts, the transfer picks up where it stopped once both hubs are on again.
+
+**Good to know.**
+- Your hubs connect directly most of the time. When they can't, the relay passes the encrypted data along, which is slower.
+- Whoever runs the relay can see that your hubs use it, and when; never what you send.
+- Remove a friend under Devices › Friends to stop everything between you at once.
+
 ## Remote computers: one folder out, one Inbox in, beyond the home network
 
 For a machine **outside** your home (such as a cloud VM), Stargate can link it as a **remote computer**. That VM can't accept connections at all, so it works like a linked laptop at home, the other way round from a server: **the VM dials out to your PC** over your tailnet and keeps that connection open, and your PC sends its requests down it.
