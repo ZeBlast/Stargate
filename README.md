@@ -1,6 +1,6 @@
 # Stargate
 
-**A private file hub for your home.** Stargate runs on a PC you already have and turns it into one place for every photo and file on your phone, laptop and other computers, reached from any browser on your home Wi‑Fi. Nothing goes through the internet, and there's no account to make.
+**A private file hub for your home.** Stargate runs on a PC you already have and turns it into one place for every photo and file on your phone, laptop and other computers, reached from any browser on your home Wi‑Fi. Your files stay at home unless you turn on a cloud feature, and there's no account to make.
 
 ![The Starmap: the hub, a linked laptop and the station's systems at a glance](docs/images/starmap.webp)
 
@@ -33,7 +33,7 @@
 - **Every computer in one place.** A linked laptop's folders show up on the hub with thumbnails, without copying anything over. Plugged-in SSDs, USB sticks and SD cards can join too, once you say so.
 - **Find anything.** Search every device at once by name, date or the words inside documents. Optional *smart search* finds photos by what's in them (say, "sunset over a lake"), and *text in photos* finds the words in screenshots, receipts and scanned PDFs, both worked out on your own PC.
 - **Opens almost everything in the browser:** PDFs, Word, Excel, Markdown, ZIPs, audio, iPhone HEIC and camera RAW photos. Nothing is left behind on the device once you close a file.
-- **Safe arrivals.** Every incoming file is virus-checked in a landing zone before it reaches a folder, and every copy is checked against its SHA-256 fingerprint.
+- **Safe arrivals.** Every incoming file waits in a landing zone until your PC's own virus scanner (Microsoft Defender or ClamAV) has checked it, and every copy is checked against its SHA-256 fingerprint.
 - **Tidies up for you.** Pipelines copy or move files on their own: when a drive is plugged in, when your phone comes home, or on a schedule. Storage limits, offloading of old files, a Trash with undo, and a weekly check for disk damage.
 - **Shares on your terms.** Per-device roles (Full or View only), folder access per device, guest links that expire on their own, and a shared clipboard between your devices.
 - **Optional extras, off by default:** Google Drive folders (with encryption on the hub, so Google can't read them), sharing through Proton Drive, and a remote computer that dials in over your own tailnet.
@@ -48,7 +48,7 @@ The same program (`stargate.py`, Python) runs on every computer. One of them is 
 
 ## Private by design
 
-- **Nothing leaves your network** unless you turn on Google Drive. No accounts, no analytics, no update checks, no fonts or scripts from the web.
+- **It stays at home.** The hub goes online only for things you start or turn on: installing, setting up smart search, an update you ask for, and the optional Google Drive and Proton Drive features. No accounts, no analytics, no automatic update checks, no fonts or scripts from the web.
 - **Encrypted everywhere.** The hub makes its own certificate authority, limited to private addresses. Each paired device also gets its own certificate, and the hub won't finish a connection without one.
 - **Invisible to strangers.** It doesn't announce itself on the network, and unpaired devices see no names, folders or files.
 - **No names in addresses.** Files are fetched by random ids, so browser history and sync never contain your folder or file names.
