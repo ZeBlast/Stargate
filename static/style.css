@@ -1530,7 +1530,7 @@ body.local-page { background: var(--background); }
 /* ------------------------------------------------------------ Starmap (home) */
 .hello-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .sm-box { margin: 14px 0 18px; }
-.sm-loading, .sm-off { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 120px; border-radius: 14px; background: #02040b; color: #c9d6f5; font-size: 14px; }
+.sm-loading, .sm-off { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 120px; border-radius: 14px; background: var(--night-sea); color: #c9d6f5; font-size: 14px; }
 .sm-off { min-height: 64px; justify-content: space-between; padding: 0 16px; background: var(--card); color: var(--muted-fg); border: 1px solid var(--border); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -2075,9 +2075,38 @@ svg.gate-spin { overflow: visible; border: 0; border-radius: 0; animation: none;
 .toast > svg.gate-spin, .v-loading svg.gate-spin { animation: none; }
 
 /* Starmap styles */
-.starmap.sm-holo .sm-scene { background: #01060f; }
-.starmap.sm-holo .sm-lbl { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: #bff4ff; background: rgba(0, 18, 30, .72); border: 1px solid rgba(80, 220, 255, .45); border-radius: 2px; }
-.starmap.sm-holo .sm-lbl small { color: #6fd3ef; text-transform: none; letter-spacing: 0; }
+/* The night sea: the Starmap's sky, horizon and water as a still picture, for
+   places that show no map (the PIN page, pairing, the map while it loads). */
+:root { --night-sea: radial-gradient(46% 20% at 26% 30%, rgba(40, 205, 172, .20), transparent 72%), radial-gradient(40% 16% at 70% 24%, rgba(98, 104, 245, .17), transparent 72%),
+    radial-gradient(60% 10% at 50% 62%, rgba(134, 230, 242, .10), transparent 75%), linear-gradient(#030817 0, #0a1c33 61.6%, #050d18 62%, #02040a 100%); }
+.pair-card { background: var(--night-sea); }
+:root[data-theme="dark"] .login { background: var(--night-sea); }
+:root[data-theme="dark"] .login-card { background: rgba(6, 12, 24, .62); border-color: rgba(169, 189, 216, .22); }
+:root[data-theme="dark"] .login-card h1 { text-shadow: 0 0 26px rgba(134, 230, 242, .45); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .login { background: var(--night-sea); }
+  :root:not([data-theme="light"]) .login-card { background: rgba(6, 12, 24, .62); border-color: rgba(169, 189, 216, .22); }
+  :root:not([data-theme="light"]) .login-card h1 { text-shadow: 0 0 26px rgba(134, 230, 242, .45); }
+}
+/* Every name on a thin plate, so it reads against the sky, the water or a glow. */
+.starmap.sm-chart .sm-scene { background: #02040a linear-gradient(#030817 0, #0a1c33 16%, #050d18 16.4%, #02040a 100%); }
+.starmap.sm-chart .sm-lbl { padding: 4px 9px 5px; border-radius: 5px; border: 1px solid rgba(134, 214, 242, .30); background: rgba(3, 10, 22, .66); color: #e6f4ff; font: 500 11.5px/1.3 var(--font); letter-spacing: .05em; }
+.starmap.sm-chart .sm-lbl small { color: #9cc4dc; font-size: 11px; letter-spacing: .01em; }
+.starmap.sm-chart .sm-lbl.off { color: #a3aec4; border-color: rgba(163, 174, 196, .24); }
+.starmap.sm-chart .sm-lbl.bad { border-color: rgba(255, 120, 122, .6); } .starmap.sm-chart .sm-lbl.bad small { color: #ff9c9e; }
+.starmap.sm-chart .sm-lbl.warn { border-color: rgba(255, 210, 138, .55); } .starmap.sm-chart .sm-lbl.warn small { color: #ffd28a; }
+.starmap.sm-chart .sm-lbl.sel { border-color: #86e6f2; box-shadow: 0 0 14px -3px #86e6f2; }
+.starmap.sm-chart .sm-lbl.badge { background: rgba(6, 12, 24, .7); border-color: rgba(255, 210, 138, .6); color: #ffe3b3; }
+.starmap.sm-chart .sm-hint { left: 14px; top: 12px; color: #a9bdd8; opacity: .85; text-shadow: 0 0 6px #02040a; transition: opacity 1.2s ease; }
+.starmap.sm-chart .sm-scene.touched .sm-hint { opacity: 0; }
+.starmap.sm-chart .sm-tools button, .starmap.sm-chart .sm-layers button { border-color: rgba(134, 214, 242, .28); background: rgba(3, 10, 22, .6); color: #c4d6ec; }
+.starmap.sm-chart .sm-tools button { width: 38px; min-width: 38px; height: 38px; padding: 0; border-radius: 9px; }
+.starmap.sm-chart .sm-tools button:hover, .starmap.sm-chart .sm-layers button:hover { border-color: #86e6f2; color: #fff; }
+.starmap.sm-chart .sm-tools button[aria-pressed="true"] { border-color: #86e6f2; color: #fff; box-shadow: 0 0 12px -4px #86e6f2; }
+.starmap.sm-chart .sm-tools .sm-saver[aria-pressed="true"] { color: #7dffb0; border-color: rgba(125, 255, 176, .6); box-shadow: none; }
+.starmap.sm-chart .sm-layers button { height: 30px; } .starmap.sm-chart .sm-layers button[aria-pressed="false"] { opacity: .7; }
+@media (pointer: coarse) { .starmap.sm-chart .sm-layers button { height: 36px; } }
+@media (max-width: 560px) { .starmap.sm-chart .sm-layers { right: 10px; flex-wrap: nowrap; justify-content: space-between; gap: 5px; } .starmap.sm-chart .sm-layers button { padding: 0 9px; } }
 
 /* The pairing QR fills the gate's opening, white in the middle and
    shading to the gate's blue at the ring. The code's own square
