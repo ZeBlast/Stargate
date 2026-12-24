@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stargate: your own private file hub</title>
 <meta name="description" content="Stargate is a private file hub that runs on your own PC. Your phone and laptops reach it over your home Wi-Fi. No cloud, no accounts.">
+<meta name="theme-color" content="#02040a">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Stargate: your own private file hub">
+<meta property="og:description" content="Your PC serves your phone and laptops over your home Wi-Fi. No cloud, no accounts.">
+<meta property="og:url" content="https://zeblast.github.io/Stargate/">
+<meta property="og:image" content="https://zeblast.github.io/Stargate/images/social.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Stargate starmap: a station of light over a dark sea, under an aurora">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="landing.css">
@@ -29,6 +39,11 @@
 
 <main>
   <section class="hero">
+    <!-- a still picture first; hero.js brings it to life with the app's own starmap -->
+    <div class="hero-sky" id="heroSky">
+      <picture><source media="(max-width: 720px)" srcset="images/hero-phone.webp"><img src="images/hero.webp" width="1920" height="1080" alt="Stargate's starmap: a station of light floating over a dark sea, under a green aurora"></picture>
+      <div class="hero-map" id="heroMap" aria-hidden="true"></div>
+    </div>
     <div class="hero-text">
       <p class="eyebrow">Free and open source · Windows, macOS, Linux</p>
       <h1><span class="wordmark big">STARGATE</span></h1>
@@ -37,16 +52,20 @@
         <a class="btn" href="demo/">Try the preview</a>
         <a class="btn ghost" href="https://github.com/ZeBlast/Stargate/releases">Get Stargate</a>
       </div>
-      <p class="fine">The preview runs in your browser with example pictures. Nothing is installed and nothing is sent anywhere.</p>
+      <p class="fine">The preview runs in your browser with example pictures. Nothing is installed and nothing is sent anywhere. <span class="live-note">The sky behind this is the real starmap: drag it, or touch the water.</span></p>
     </div>
-    <a class="hero-shot" href="demo/" aria-label="Open the preview">
-      <img src="images/starmap.webp" width="1440" height="900" alt="The Stargate starmap: the hub PC in the middle, its shared folders and a linked laptop around it">
-    </a>
   </section>
 
   <section id="what" class="band">
     <h2>What you can do</h2>
     <p class="sub">Everything runs on the PC you already have. Every other device just opens it in a browser.</p>
+    <article class="card wide-card">
+      <a href="demo/" aria-label="Open the preview"><img src="images/starmap.webp" width="1440" height="900" loading="lazy" alt="The Stargate starmap: the hub PC in the middle, its shared folders and a linked laptop around it"></a>
+      <div>
+        <h3>See your whole home at a glance</h3>
+        <p>The starmap is the front page. Your hub is the star in the middle, linked computers orbit it, and copies in progress travel as streams of light. The aurora is green when all is well, amber for a warning and red when something needs you.</p>
+      </div>
+    </article>
     <div class="cards">
       <article class="card">
         <img src="images/folder.webp" width="1440" height="900" loading="lazy" alt="A folder of holiday photos in Stargate, shown as a grid sorted by date">
@@ -144,5 +163,6 @@
   </nav>
 </footer>
 <script src="landing.js"></script>
+<script src="hero.js"></script>
 </body>
 </html>

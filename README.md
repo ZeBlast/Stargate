@@ -3,6 +3,8 @@
 This branch is the site at https://zeblast.github.io/Stargate/:
 
 - `index.html`, `landing.css`, `landing.js`, `images/`, `fonts/`: the landing page
+- `hero.js`: the moving starmap behind the headline. It runs the preview's own `demo/starmap.js`, so rebuilding the preview updates it too; `images/hero.webp` and `images/hero-phone.webp` are the stills shown first
+- `images/social.jpg`: the picture shown when the site's link is shared
 - `privacy.html`: the privacy policy (also served at `/privacy`)
 - `demo/`: a view-only preview that runs the real Stargate interface on example pictures
 - `tools/`: how the preview is made
