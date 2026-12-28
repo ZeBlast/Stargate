@@ -413,6 +413,14 @@ class StepUp:
 STEPUP = StepUp()
 
 
+def _file_sig(path):
+    """What tells a changed file: its modified time alone can stay the same
+    when two writes land in one clock tick, so size and file id count too
+    (every save swaps in a new file)."""
+    st = os.stat(path)
+    return st.st_mtime_ns, st.st_size, st.st_ino
+
+
 class State:
     """Small JSON store in .secrets/state.json. Re-read when the file changes,
     so CLI commands (--revoke, --pair, --set-pin) apply to a running hub."""
@@ -426,7 +434,7 @@ class State:
     def reload(self, force=False):
         with self.lock:
             try:
-                m = os.stat(STATE_PATH).st_mtime_ns
+                m = _file_sig(STATE_PATH)
             except FileNotFoundError:
                 m = None
             if not force and m == self.mtime:
@@ -456,7 +464,7 @@ class State:
         with self.lock:
             ensure_secrets_dir()
             write_json(STATE_PATH, self.data, private=True)
-            self.mtime = os.stat(STATE_PATH).st_mtime_ns
+            self.mtime = _file_sig(STATE_PATH)
 
     # PIN ---------------------------------------------------------------
     def set_pin(self, pin):

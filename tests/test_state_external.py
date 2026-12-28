@@ -32,5 +32,25 @@ class CertUsedAfterRevoke(unittest.TestCase):
                 self.assertEqual(json.load(f)["devices"], {})
 
 
+class SameTickEdit(unittest.TestCase):
+    def test_edit_with_the_same_modified_time_is_read(self):
+        """A change written within the same clock tick as the hub's own save
+        has the same modified time; it must still be read."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = os.path.join(tmp.name, "state.json")
+        with mock.patch.object(stargate, "STATE_PATH", path), \
+                mock.patch.object(stargate, "SECRETS_DIR", tmp.name):
+            st = stargate.State()
+            st.data["pairing"] = {"abc": {"exp": time.time() + 600}}
+            st.save()
+            m = os.stat(path).st_mtime_ns
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"pin_hash": None, "devices": {}, "pairing": {}}, f)
+            os.utime(path, ns=(m, m))
+            st.reload()
+            self.assertEqual(st.data["pairing"], {})
+
+
 if __name__ == "__main__":
     unittest.main()
