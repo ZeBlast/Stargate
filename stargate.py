@@ -282,6 +282,20 @@ def default_config():
     }
 
 
+def rename_file(src, dst, wait=3.0):
+    """os.rename, but on Windows wait a moment for a file someone has open
+    (the hub reads photos briefly for fingerprints and thumbnails; Windows
+    won't rename an open file). Raises PermissionError if it stays open."""
+    end = time.monotonic() + wait
+    while True:
+        try:
+            return os.rename(src, dst)
+        except PermissionError as e:
+            if os.name != "nt" or getattr(e, "winerror", None) not in (5, 32) or time.monotonic() > end:
+                raise
+            time.sleep(0.1)
+
+
 def write_json(path, data, private=False):
     """Settings, state and job files: flushed to disk, then renamed into
     place durably, so a power cut leaves the old or the new
@@ -5580,7 +5594,7 @@ class Handler(stargate_guests.GuestRoutes, http.server.BaseHTTPRequestHandler):
         target = os.path.join(os.path.dirname(full), name)
         if os.path.exists(target):
             return self.error_json(409, "Something with that name is already there")
-        os.rename(full, target)
+        rename_file(full, target)
         DIRSIZE.invalidate(os.path.dirname(full))
         rel = str(data.get("path", "")).strip("/")
         COLL.moved((share, rel), (share, "/".join(p for p in (rel.rpartition("/")[0], name) if p)))
