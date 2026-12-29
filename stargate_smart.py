@@ -23,6 +23,10 @@ import stargate_smart_worker as worker
 # are low by nature; the order matters more than the number.
 SMART_MIN_DEFAULT = 0.003
 SMART_BAND = 50
+# Similar photos: how alike two photos' vectors must be (cosine, 1 = the
+# same picture), and how far apart in time they may have been taken.
+SIMILAR_MIN_DEFAULT = 0.93
+SIMILAR_WINDOW_DEFAULT = 15 * 60
 SMART_ALL = 500
 
 DIM = 768
@@ -252,6 +256,17 @@ class WorkerClient:
                           ids.tobytes(), timeout=timeout, wait=SEARCH_WAIT)
         self._ok(h)
         return [(int(i), float(s)) for i, s in h["hits"]], int(h["total"])
+
+    def similar(self, ids, times, minimum, window, neighbours=40, timeout=60):
+        """Groups of ids whose photos look nearly the same (see the worker's Matrix.similar)."""
+        a, b = array.array("q", ids), array.array("q", times)
+        if sys.byteorder != "little":
+            a.byteswap()
+            b.byteswap()
+        h, _ = self._call({"op": "similar", "n": len(a), "min": minimum, "window": int(window),
+                           "neighbours": int(neighbours)}, a.tobytes() + b.tobytes(), timeout=timeout, wait=30)
+        self._ok(h)
+        return [([int(i) for i in g], float(s)) for g, s in h["groups"]]
 
     def _kill(self):
         p, self.proc = self.proc, None
@@ -557,6 +572,25 @@ class Smart:
         if not self.store or not self.hooks.index_ready():
             return 0
         return self.store.sweep({self.key(e) for e in self._rows()})
+
+    def similar(self, rows):
+        """rows: index photo rows this request may see. Groups of rows that
+        look nearly the same and were taken close together, as
+        [(rows, score)], biggest groups first; None if not ready."""
+        if not self.ready():
+            return None
+        ids = {}
+        for e in rows:
+            i = self.store.id_of(*self.key(e))
+            if i is not None:
+                ids[i] = e
+        if len(ids) < 2:
+            return []
+        times = [int(ids[i].get("taken") or ids[i].get("mtime") or 0) for i in ids]
+        groups = self.client.similar(list(ids), times, self._c("similar_min", SIMILAR_MIN_DEFAULT),
+                                     self._c("similar_window", SIMILAR_WINDOW_DEFAULT),
+                                     timeout=self._c("similar_timeout", 120))
+        return [([ids[i] for i in g if i in ids], s) for g, s in groups]
 
     def search(self, text, rows, limit):
         """rows: index photo rows this request may see, already filtered.

@@ -95,7 +95,7 @@ class V17HubTests(unittest.TestCase):
         self.assertEqual(obj["sizes"], {})
 
     # ---------------------------------------------------------------- text editing
-    def test_edit_keeps_line_endings_and_sends_the_old_version_to_trash(self):
+    def test_edit_keeps_line_endings_and_keeps_the_old_version(self):
         tid = self.entry_id("Pictures", "", "notes.md")
         st, obj, _ = self.hub.post("/api/text/open", {"id": tid})
         self.assertEqual(st, 200, obj)
@@ -106,8 +106,9 @@ class V17HubTests(unittest.TestCase):
         self.assertEqual(st, 200, saved)
         with open(os.path.join(self.hub.shares["Pictures"], "notes.md"), "rb") as f:
             self.assertEqual(f.read(), b"# Notes\r\nline two\r\nthree\r\n")
-        st, tr, _ = self.hub.request("GET", "/api/trash")
-        self.assertTrue(any(i["name"].startswith("notes (before edit") for i in tr.get("items", [])), tr)
+        # the version before the edit is kept with the file's versions (Info)
+        st, v, _ = self.hub.post("/api/versions", {"share": "Pictures", "path": "notes.md"})
+        self.assertEqual([x["why"] for x in v["versions"]], ["edited"], v)
         # an old stamp: someone else saved meanwhile
         st, obj2, _ = self.hub.post("/api/text/save", {"id": tid, "text": "mine", "stamp": obj["stamp"], "newline": "\n"})
         self.assertEqual(st, 409)
@@ -465,7 +466,7 @@ class LauncherAndStaticTests(unittest.TestCase):
                 with open(os.path.join(vend, name), "rb") as g:
                     self.assertEqual(hashlib.sha256(g.read()).hexdigest(), want, name)
         url = re.compile(r"""["'`](?:https?:)?//(?!localhost|127\.0\.0\.1)[a-z0-9.-]+\.[a-z]{2,}""", re.I)
-        for n in ("app.js", "starmap.js", "wormmap.js", "local.js", "index.html", "local.html"):
+        for n in (*hubtest.page_scripts(), "starmap.js", "wormmap.js", "local.js", "index.html", "local.html"):
             with open(os.path.join(APP, "static", n), encoding="utf-8") as f:
                 src = f.read()
             self.assertIsNone(url.search(src), n)

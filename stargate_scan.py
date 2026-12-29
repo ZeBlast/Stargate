@@ -353,6 +353,12 @@ class Landing:
         name = os.path.basename(final)
         verdict, detail = self.verdict(tmp)
         if verdict == "clean":
+            hook = getattr(self, "before_replace", None)
+            if hook and os.path.isfile(final):
+                try:
+                    hook(final, from_dev)  # the hub keeps the file being saved over as an older version
+                except Exception as e:  # noqa: BLE001 - the save still goes ahead
+                    print(f"  ! Before saving over {name}: {e}")
             _durable_replace(tmp, final)
             return None
         return self.hold(tmp, name, dest, from_dev, verdict, detail)

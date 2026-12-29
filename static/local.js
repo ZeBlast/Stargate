@@ -238,6 +238,7 @@ function renderMember() {
       <section class="card comp-sec">
         <h2>This computer</h2>
         ${sw("autostart", S.autostart, "Start when I sign in", "Stargate starts in the background when you sign in.")}
+        ${S.sendto_ok ? sw("sendto", S.sendto, "Send to Stargate", "Right-click files in File Explorer › Send to › Stargate sends them to the Gateway, into a folder named after this computer.") : ""}
         ${sw("clipboard_sync", S.clipboard_sync, "Portals with this computer's clipboard", S.clipboard_ok ? "Text you copy here appears on your other devices, and the other way round." : "This computer has no clipboard Stargate can use.", !S.clipboard_ok && !S.clipboard_sync)}
         <div class="set-act"><span class="set-txt"><b>Open my Gateway</b><small>Opens Stargate from the Gateway in this browser, signed in.</small></span><button class="btn small" id="openHub"${S.connection === "online" ? "" : " disabled"}>${I.open}Open</button></div>
         <div class="set-act"><span class="set-txt"><b>Trust the Gateway's certificate</b><small>Removes the “Not secure” warning in browsers on this computer.</small></span><button class="btn small" id="trustBtn">${I.shield}Trust</button></div>

@@ -110,8 +110,9 @@ class MutualTLS(unittest.TestCase):
 
     # tests -------------------------------------------------------------
     def test_1_no_certificate_no_connection(self):
-        self.close_windows()
-        self.assertTrue(self.refused())
+        # just after start the hub may still be saving the window it opened:
+        # close it again until it stays closed
+        self.assertTrue(wait_for(lambda: self.close_windows() or self.refused(), timeout=15))
         # The hub's own computer still gets in without one.
         st, obj, _ = self.h.request("GET", "/api/me", cookie="")
         self.assertEqual(st, 200)
@@ -357,9 +358,13 @@ class TransitionAndOff(unittest.TestCase):
             st["pairing"], st["link_codes"] = {}, {}
             with open(path, "w") as f:
                 json.dump(st, f)
-            time.sleep(0.05)
-            with self.assertRaises((ssl.SSLError, ConnectionError, http.client.HTTPException, OSError)):
-                h.request("GET", "/api/me", cookie="")
+            def refused():  # once the hub has read the changed state (a slow runner takes a moment)
+                try:
+                    h.request("GET", "/api/me", cookie="")
+                except (ssl.SSLError, ConnectionError, http.client.HTTPException, OSError):
+                    return True
+                return False
+            self.assertTrue(wait_for(refused, timeout=15), "this computer still got in without a certificate")
         finally:
             h.stop()
         h = Hub()

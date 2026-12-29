@@ -953,7 +953,10 @@ class LinkAgent:
         if not os.path.isfile(full):
             raise FileNotFoundError
         allow = bool(args.get("text")) and self.h.cfg.get("share_contents_for_search", True)
-        return {"status": 200}, json.dumps(self.h.extract(full, allow)).encode()
+        r = self.h.extract(full, allow)
+        if not args.get("gps"):
+            r.pop("gps", None)  # where a photo was taken goes to the hub only while its Places is on
+        return {"status": 200}, json.dumps(r).encode()
 
     def op_snap(self, args):
         """Every file below a folder, [path, size, mtime], for pipelines

@@ -36,6 +36,9 @@ SRC = os.path.join(ANDROID, "src", "local", "stargate", "app")
 
 
 def read(*parts):
+    if parts[-1] == "app.js":  # the page script is split over app.js and the files after it
+        import hubtest
+        return hubtest.page_script()
     with open(os.path.join(*parts), encoding="utf-8") as f:
         return f.read()
 

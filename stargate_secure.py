@@ -94,6 +94,18 @@ def read_dacl(path, run=stargate_proc.run):
     return entries[0][1] if entries else ""
 
 
+def canonical(trustee, sid):
+    """An ACE's trustee as a SID. icacls writes well-known accounts as SDDL
+    short names, and two of them are local accounts of this computer: LA, its
+    built-in Administrator (RID 500), and LG, its Guest (RID 501). Either can
+    be the signed-in account itself (a PC, or a CI runner, set up to run as
+    the built-in Administrator), so they're worked out from the account's own
+    machine SID rather than taken as somebody else."""
+    if trustee in ("LA", "LG") and sid.startswith("S-1-5-21-"):
+        return sid.rsplit("-", 1)[0] + ("-500" if trustee == "LA" else "-501")
+    return trustee
+
+
 def check_acls(entries, sid):
     """Problems with the saved ACLs: the folder must not inherit, and on the
     folder and every file in it the signed-in account must have access and
@@ -101,6 +113,7 @@ def check_acls(entries, sid):
     problems = []
     for i, (name, sddl) in enumerate(entries):
         protected, allow, deny = parse_sddl_aces(sddl)
+        allow, deny = [canonical(x, sid) for x in allow], [canonical(x, sid) for x in deny]
         what = "the folder" if i == 0 else os.path.basename(name.replace("\\", "/")) or name
         if i == 0 and not protected:
             problems.append("the folder still inherits permissions from its parent")
@@ -166,7 +179,7 @@ def _lock_steps(path, sid, run):
     if r.returncode != 0:
         return (r.stderr or r.stdout or "icacls failed").strip()
     _protected, allow, deny = parse_sddl_aces(read_dacl(path, run))
-    for other in sorted(set(allow + deny) - {sid}):
+    for other in sorted({canonical(x, sid) for x in allow + deny} - {sid}):
         _run(["icacls", path, "/remove", _sid_arg(other), "/C", "/Q"], run)
     _run(["icacls", path, "/remove:d", f"*{sid}", "/C", "/Q"], run)
     # Fails harmlessly ("file not found") when the folder is empty.

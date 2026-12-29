@@ -254,6 +254,58 @@ class Matrix:
         return [[int(self.ids[pos[g]]), round(float(p[g]), 4)] for g in good], total
 
 
+    def similar(self, ids, times, minimum, window, neighbours):
+        """Photos that look nearly the same and were taken close together
+        (bursts, retakes, an edited copy): groups of ids, best-matching
+        first. `times` is each photo's date (taken, else changed), in
+        seconds; only photos within `window` seconds of each other, and at
+        most `neighbours` apart in date order, are compared, so a big
+        library costs one small matrix product per photo, not a square."""
+        np = self.np
+        self.refresh()
+        want = np.asarray(ids, dtype=np.int64)
+        when = np.asarray(times, dtype=np.int64)
+        pos = np.searchsorted(self.ids, want)
+        inside = pos < len(self.ids)
+        pos, want, when = pos[inside], want[inside], when[inside]
+        hit = self.ids[pos] == want
+        pos, want, when = pos[hit], want[hit], when[hit]
+        if len(pos) < 2:
+            return []
+        order = np.argsort(when, kind="stable")
+        pos, want, when = pos[order], want[order], when[order]
+        # Each set has an anchor (its earliest photo), and a photo joins a set
+        # only if it matches that anchor too, so a slow pan whose neighbours
+        # match but whose ends don't is never chained into one set.
+        group = {}     # photo -> its set's anchor
+        members = {}   # anchor -> [photos]
+        score = {}     # anchor -> the weakest match with the anchor
+
+        def vec(i):
+            return self.vecs[pos[i]].astype(np.float32)
+        n = len(pos)
+        for i in range(n - 1):
+            end = min(n, i + 1 + neighbours, int(np.searchsorted(when, when[i] + window, side="right")))
+            if end <= i + 1:
+                continue
+            cos = self.vecs[pos[i + 1:end]].astype(np.float32) @ vec(i)
+            for k in np.nonzero(cos >= minimum)[0]:
+                j = i + 1 + int(k)
+                if j in group:
+                    continue
+                a = group.setdefault(i, i)
+                members.setdefault(a, [a])
+                c = float(cos[k]) if a == i else float(vec(j) @ vec(a))
+                if c < minimum:
+                    continue
+                group[j] = a
+                members[a].append(j)
+                score[a] = min(score.get(a, 1.0), c)
+        out = [[[int(want[i]) for i in g], round(score[a], 4)] for a, g in members.items() if len(g) > 1]
+        out.sort(key=lambda g: (-len(g[0]), -g[1]))
+        return out
+
+
 def serve(args, fin, fout):
     import numpy as np
     if os.environ.get("STARGATE_SMART_FAKE") == "1":
@@ -316,6 +368,15 @@ def serve(args, fin, fout):
                 hits, total = matrix.search(t, ids, float(h.get("min", 0.5)),
                                             max(1, int(h.get("limit", 60))))
                 write_frame(fout, {"ok": True, "hits": hits, "total": total})
+            elif op == "similar":
+                n = int(h.get("n", 0))
+                if n < 0 or len(payload) != 16 * n:
+                    raise ValueError("expected 8 bytes per id and 8 per date")
+                ids = np.frombuffer(payload[:8 * n], dtype="<i8")
+                times = np.frombuffer(payload[8 * n:], dtype="<i8")
+                groups = matrix.similar(ids, times, float(h.get("min", 0.93)), int(h.get("window", 900)),
+                                        max(1, min(int(h.get("neighbours", 40)), 200)))
+                write_frame(fout, {"ok": True, "groups": groups})
             else:
                 raise ValueError(f"unknown request {op!r}")
         except Exception as e:  # noqa: BLE001 - one bad request gets an answer, not an exit

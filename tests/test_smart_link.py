@@ -35,7 +35,9 @@ class SmallCopy(unittest.TestCase):
             f.write("not a photo")
         cls.old = stargate.CFG
         stargate.CFG = {**(stargate.CFG or {}), "_shares": {"P": cls.dir}}
-        ns = stargate.link_namespace()
+        # No drive monitor: a disk it noticed (a CI runner's D:) would rebuild
+        # the shared folders from the settings and drop this test's "P".
+        ns = stargate.link_namespace(drives=False)
         cls.agent = stargate_link.LinkAgent.__new__(stargate_link.LinkAgent)
         cls.agent.h, cls.agent.profile = ns, None
 

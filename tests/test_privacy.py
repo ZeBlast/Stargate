@@ -96,6 +96,22 @@ class SecretsAclTests(unittest.TestCase):
         self.assertIn("can't open hub.log", msg)
         self.assertEqual(len(tries), 2)
 
+    def test_built_in_administrator_is_the_owner(self):
+        """icacls writes the built-in Administrator (RID 500) as "LA". When that's
+        the signed-in account (GitHub's Windows runners, or a PC set up that way),
+        it is the owner, not another account to remove."""
+        import stargate_secure as s
+        me = "S-1-5-21-7-8-9-500"
+        self.assertEqual(s.check_acls([("d", "D:PAI(A;OICI;FA;;;LA)")], me), [])
+        run, calls = self.fake_windows("D:PAI(A;OICI;FA;;;LA)")
+        run_me = lambda cmd, **kw: (types.SimpleNamespace(returncode=0, stdout=f'"pc\\admin","{me}"', stderr="")  # noqa: E731
+                                    if cmd[0] == "whoami" else run(cmd, **kw))
+        self.assertIsNone(s.windows_lock("C:\\x", run_me, probe=lambda p: None))
+        self.assertFalse(any("/remove" in c and ("*LA" in c or me in " ".join(c)) for c in calls if c[0] == "icacls"))
+        # Another account's LA (this account isn't RID 500) is still someone else.
+        probs = s.check_acls([("d", "D:PAI(A;OICI;FA;;;S-1-5-21-7-8-9-1001)(A;OICI;FA;;;LA)")], "S-1-5-21-7-8-9-1001")
+        self.assertTrue(any("S-1-5-21-7-8-9-500" in p for p in probs), probs)
+
     def test_probe_access_real_folder(self):
         import stargate_secure as s
         d = tempfile.mkdtemp()

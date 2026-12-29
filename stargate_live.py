@@ -44,6 +44,9 @@ MAX_STREAMS = 64         # streams in all: each one holds a connection and a thr
 HEARTBEAT = 20.0
 
 
+RECENT_NS = 2_000_000_000  # a folder time this fresh may hide a second change (Windows)
+
+
 def folder_sig(full, hide):
     """(signature, entries) of what a listing of `full` would show, or
     ("gone", 0) when the folder isn't there any more."""
@@ -296,7 +299,10 @@ class Live:
             return "gone"
         except OSError:
             return None
-        if m == t.dir_mtime and now < t.next_full:
+        # A folder's time that moved in the last couple of seconds isn't
+        # trusted: Windows doesn't move it again for a second change made
+        # within about a second of the last, so such a folder is listed.
+        if m == t.dir_mtime and now < t.next_full and time.time_ns() - m > RECENT_NS:
             return None
         t.dir_mtime = m
         sig, n = folder_sig(t.full, t.hide)

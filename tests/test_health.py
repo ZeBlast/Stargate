@@ -193,7 +193,10 @@ class AutoBackupUnit(unittest.TestCase):
         self.ab.setup("vol-1", "correct horse battery")
         elsewhere = os.path.join(self.home, "elsewhere")
         os.makedirs(elsewhere)
-        os.symlink(elsewhere, os.path.join(self.drive, sab.FOLDER))
+        try:
+            os.symlink(elsewhere, os.path.join(self.drive, sab.FOLDER))
+        except (OSError, NotImplementedError):  # Windows without Developer Mode or admin rights
+            self.skipTest("symlinks not available")
         with self.assertRaises(stargate_backup.BackupError):
             self.ab.run(self.home, self.drive, now=NOW)
         self.assertEqual(os.listdir(elsewhere), [])

@@ -10,6 +10,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def read(name):
+    if name == "app.js":  # the page script is split over app.js and the files after it
+        import hubtest
+        return hubtest.page_script()
     with open(os.path.join(ROOT, "static", name), encoding="utf-8") as f:
         return f.read()
 

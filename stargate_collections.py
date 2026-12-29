@@ -127,6 +127,17 @@ class Collections:
             if changed:
                 self._save()
 
+    def unhashed(self, share, path):
+        """References at share/path, or inside it, whose fingerprint isn't known yet."""
+        with self.lock:
+            out = []
+            for lst in [self.data["favs"]] + [a["items"] for a in self.data["albums"]]:
+                for r in lst:
+                    s, p = ref_key(r)
+                    if s == share and (p == path or str(p).startswith(path + "/")) and not r.get("sha"):
+                        out.append({"share": s, "path": p})
+            return out
+
     # following renames ---------------------------------------------------
     def moved(self, old, new):
         """A file or folder referenced here now lives at new (share, path);
